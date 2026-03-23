@@ -1,0 +1,89 @@
+[
+  {
+    "id": "OLD_BOT_TICKET_001",
+    "number": 1,
+    "userId": "123456789012345678",
+    "reason": "Website is down - emergency",
+    "status": "closed",
+    "channelId": "987654321098765432",
+    "claimedBy": "111111111111111111",
+    "locked": false,
+    "createdAt": "2025-01-10T14:30:00Z",
+    "closedAt": "2025-01-11T08:15:00Z",
+    "channelData": {
+      "name": "ticket-1",
+      "topic": "Website is down - emergency",
+      "permissions": [
+        {
+          "id": "GUILD_ID",
+          "deny": ["ViewChannel"]
+        },
+        {
+          "id": "123456789012345678",
+          "allow": ["ViewChannel", "SendMessages", "ReadMessageHistory"]
+        },
+        {
+          "id": "SUPPORT_ROLE_ID",
+          "allow": ["ViewChannel", "SendMessages", "ReadMessageHistory"]
+        }
+      ]
+    }
+  },
+  {
+    "id": "OLD_BOT_TICKET_002",
+    "number": 2,
+    "userId": "234567890123456789",
+    "reason": "Login not working for Gmail accounts",
+    "status": "open",
+    "channelId": null,
+    "claimedBy": null,
+    "locked": false,
+    "createdAt": "2025-01-12T09:22:00Z",
+    "closedAt": null,
+    "channelData": {
+      "name": "ticket-2",
+      "topic": "Login not working for Gmail accounts"
+    }
+  },
+  {
+    "id": "OLD_BOT_TICKET_003",
+    "number": 3,
+    "userId": "345678901234567890",
+    "reason": "Feature request: Dark mode toggle",
+    "status": "open",
+    "channelId": null,
+    "claimedBy": "111111111111111111",
+    "locked": false,
+    "createdAt": "2025-01-13T16:45:00Z",
+    "closedAt": null,
+    "channelData": {
+      "name": "ticket-3",
+      "topic": "Feature request: Dark mode toggle"
+    }
+  },
+  {
+    "id": "OLD_BOT_TICKET_004",
+    "number": 4,
+    "user_id": "456789012345678901",
+    "title": "Payment processing slow",
+    "status": "in-progress",
+    "created_at": "2025-01-14T11:00:00Z",
+    "channelData": {
+      "name": "ticket-4",
+      "topic": "Payment processing slow"
+    }
+  },
+  {
+    "id": "OLD_BOT_TICKET_005",
+    "number": 5,
+    "author": "567890123456789012",
+    "subject": "Missing files in download",
+    "state": "resolved",
+    "createdTimestamp": 1736852400000,
+    "closedTimestamp": 1736938800000,
+    "channelData": {
+      "name": "ticket-5",
+      "topic": "Missing files in download"
+    }
+  }
+]

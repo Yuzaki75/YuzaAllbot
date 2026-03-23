@@ -1,0 +1,88 @@
+{
+  "githubRepository": "https://github.com/Yuzaki75/YuzaAllbot",
+  "services": [
+    {
+      "name": "Panel",
+      "host": "panel.astryxnodes.com",
+      "port": 443,
+      "region": "🌐 Panel",
+      "uptime1h": 100,
+      "uptime24h": 100,
+      "uptimeTotal": 100,
+      "uptimeSinceDays": 1,
+      "uptimeSinceHours": 48,
+      "uptimeSinceMinutes": 0
+    },
+    {
+      "name": "Dedicated Node 1",
+      "host": "vds1.astryxhosting.fun",
+      "port": 54001,
+      "region": "🗺️ Dedicated Node 1 Uptime",
+      "uptime1h": 100,
+      "uptime24h": 99.98,
+      "uptimeTotal": 99.95,
+      "uptimeSinceDays": 0,
+      "uptimeSinceHours": 1,
+      "uptimeSinceMinutes": 9
+    },
+    {
+      "name": "Dedicated Node 2",
+      "host": "dedicated2.astryxnodes.com",
+      "port": 44001,
+      "region": "🗺️ Dedicated Node 2 Uptime",
+      "uptime1h": 100,
+      "uptime24h": 99.98,
+      "uptimeTotal": 99.95,
+      "uptimeSinceDays": 0,
+      "uptimeSinceHours": 1,
+      "uptimeSinceMinutes": 9
+    },
+    {
+      "name": "Dedicated Node 3",
+      "host": "vds3.astryxhosting.fun",
+      "port": 46001,
+      "region": "🗺️ Dedicated Node 2 Uptime",
+      "uptime1h": 100,
+      "uptime24h": 99.99,
+      "uptimeTotal": 99.98,
+      "uptimeSinceDays": 0,
+      "uptimeSinceHours": 21,
+      "uptimeSinceMinutes": 52
+    }
+  ],
+  "checkInterval": 30000,
+  "checkTimeout": 5000,
+  "powered_by": "Yuzaki",
+  "autoUpdateChannelId": "1459548790586478771",
+  "autoUpdateInterval": 300000,
+  "guildIds": [
+    "1430843245490864141",
+    "1459548789848281140"
+  ],
+  "welcomeChannelId": "YOUR_WELCOME_CHANNEL_ID",
+  "enableWelcomeMessages": false,
+  "enableSpamDetection": true,
+  "spamWarningThreshold": 5,
+  "spamTimeWindow": 5000,
+  "enableRotatingStatus": false,
+  "statusRotationInterval": 30000,
+  "defaultStatus": "astryxnodes.com | Astryxcraft",
+  "rotatingStatuses": [
+    {
+      "type": "WATCHING",
+      "text": "y!help for commands | /help"
+    },
+    {
+      "type": "PLAYING",
+      "text": "with Yuzaki nodes"
+    },
+    {
+      "type": "WATCHING",
+      "text": "the Astryxnodes network"
+    },
+    {
+      "type": "LISTENING",
+      "text": "to your commands"
+    }
+  ]
+}

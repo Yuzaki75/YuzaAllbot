@@ -1,0 +1,56 @@
+{
+    "_comment": "DO NOT EDIT: FILE GENERATED AUTOMATICALLY BY PTERODACTYL PANEL - PTERODACTYL.IO",
+    "meta": {
+        "version": "PTDL_v2",
+        "update_url": null
+    },
+    "exported_at": "2025-11-04T04:34:52+00:00",
+    "name": "Discord Bot",
+    "author": "accounts@bofanodes.io",
+    "description": "A Discord bot application with Node.js runtime support.",
+    "features": [
+        "abort_on_crash"
+    ],
+    "docker_images": {
+        "Node 20": "ghcr.io/ptero-eggs/yolks:nodejs_20",
+        "Node 18": "ghcr.io/ptero-eggs/yolks:nodejs_18",
+        "Node 16": "ghcr.io/ptero-eggs/yolks:nodejs_16"
+    },
+    "file_denylist": [],
+    "startup": "npm start",
+    "config": {
+        "files": "{}",
+        "startup": "{\r\n    \"done\": \"Bot is online\",\r\n    \"userInteraction\": []\r\n}",
+        "logs": "{\r\n    \"custom\": false,\r\n    \"location\": \"logs/latest.log\"\r\n}",
+        "stop": "^C"
+    },
+    "scripts": {
+        "installation": {
+            "script": "#!/bin/bash\napt update\napt install -y curl wget git unzip build-essential python3\nrm -rf node_modules package-lock.json\nif [ -f \"package.json\" ]; then\n    npm install --build-from-source\nfi\necho \"Install Complete\"",
+            "container": "node:20-bookworm",
+            "entrypoint": "bash"
+        }
+    },
+    "variables": [
+        {
+            "name": "Bot Main File",
+            "description": "The main entry point for your bot application.",
+            "env_variable": "BOT_MAIN_FILE",
+            "default_value": "bot.js",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "required|regex:/^([\\w\\d._-]+)(\\.js)$/",
+            "field_type": "text"
+        },
+        {
+            "name": "Node Version",
+            "description": "The version of Node.js to use for running the bot.",
+            "env_variable": "NODE_VERSION",
+            "default_value": "20",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "required|string|between:2,3",
+            "field_type": "text"
+        }
+    ]
+}
