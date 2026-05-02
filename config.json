@@ -1,9 +1,8 @@
 {
-  "githubRepository": "https://github.com/Yuzaki75/YuzaAllbot",
   "services": [
     {
       "name": "Panel",
-      "host": "panel.astryxnodes.com",
+      "host": "panel.astryxhosting.fun",
       "port": 443,
       "region": "🌐 Panel",
       "uptime1h": 100,
@@ -27,7 +26,7 @@
     },
     {
       "name": "Dedicated Node 2",
-      "host": "dedicated2.astryxnodes.com",
+      "host": "vds2.astryxhosting.fun",
       "port": 44001,
       "region": "🗺️ Dedicated Node 2 Uptime",
       "uptime1h": 100,
@@ -41,7 +40,31 @@
       "name": "Dedicated Node 3",
       "host": "vds3.astryxhosting.fun",
       "port": 46001,
-      "region": "🗺️ Dedicated Node 2 Uptime",
+      "region": "🗺️ Dedicated Node 3 Uptime",
+      "uptime1h": 100,
+      "uptime24h": 99.99,
+      "uptimeTotal": 99.98,
+      "uptimeSinceDays": 0,
+      "uptimeSinceHours": 21,
+      "uptimeSinceMinutes": 52
+    },
+    {
+      "name": "ryzen Node",
+      "host": "ryzen.astryxhosting.fun",
+      "port": 60002,
+      "region": "🗺️ Ryzen Node Uptime",
+      "uptime1h": 100,
+      "uptime24h": 99.99,
+      "uptimeTotal": 99.98,
+      "uptimeSinceDays": 0,
+      "uptimeSinceHours": 21,
+      "uptimeSinceMinutes": 52
+    },
+    {
+      "name": "Intel Node",
+      "host": "intel.astryxhosting.fun",
+      "port": 1096,
+      "region": "🗺️ Intel Node 3 Uptime",
       "uptime1h": 100,
       "uptime24h": 99.99,
       "uptimeTotal": 99.98,
@@ -50,7 +73,7 @@
       "uptimeSinceMinutes": 52
     }
   ],
-  "checkInterval": 30000,
+  "checkInterval": 90000,
   "checkTimeout": 5000,
   "powered_by": "Yuzaki",
   "autoUpdateChannelId": "1459548790586478771",
@@ -67,6 +90,12 @@
   "enableRotatingStatus": false,
   "statusRotationInterval": 30000,
   "defaultStatus": "astryxnodes.com | Astryxcraft",
+  "defaultPaidRoleId": "693358545298653304",
+  "commandPrefix": "z!",
+  "ticketCategoryId": "1499289482682175539",
+  "ticketPanelChannelId": "1450329707399745598",
+  "supportChannelId": "YOUR_SUPPORT_CHANNEL_ID",
+  "supportStaffRoleId": "1470391935892983892",
   "rotatingStatuses": [
     {
       "type": "WATCHING",
@@ -84,5 +113,71 @@
       "type": "LISTENING",
       "text": "to your commands"
     }
-  ]
+  ],
+  "plans": {
+    "budget": [
+      {
+        "id": "pig_plan",
+        "name": "Pig Plan",
+        "price": "₱249",
+        "specs": "4GB RAM | 2 vCores | 15GB NVMe",
+        "category": "🟢 Budget Dedicated"
+      },
+      {
+        "id": "wolf_plan",
+        "name": "Wolf Plan",
+        "price": "₱349",
+        "specs": "6GB RAM | 3 vCores | 20GB NVMe",
+        "category": "🟢 Budget Dedicated"
+      }
+    ],
+    "enterprise": [
+      {
+        "id": "zombie_plan",
+        "name": "Zombie Plan",
+        "price": "₱549",
+        "specs": "8GB RAM | 4 vCores | 30GB NVMe",
+        "category": "🔴 Enterprise Dedicated"
+      },
+      {
+        "id": "skeleton_plan",
+        "name": "Skeleton Plan",
+        "price": "₱799",
+        "specs": "12GB RAM | 5 vCores | 40GB NVMe",
+        "category": "🔴 Enterprise Dedicated"
+      },
+      {
+        "id": "ender_dragon_plan",
+        "name": "Ender Dragon Plan",
+        "price": "₱1,099",
+        "specs": "16GB RAM | 6 vCores | 60GB NVMe",
+        "category": "🔴 Enterprise Dedicated"
+      }
+    ]
+  },
+  "addons": [
+    {
+      "id": "ph2_tcp",
+      "name": "PH-2 Premium - TCP only",
+      "price": "₱750",
+      "benefits": "Better Routing, Lower Ping, DDoS Protection (GSL & Curt), Real IP via Proxy, 99.5% Uptime"
+    },
+    {
+      "id": "ph2_udp",
+      "name": "PH-2 Premium - UDP only",
+      "price": "₱900",
+      "benefits": "Better Routing, Lower Ping, DDoS Protection (GSL & Curt), Real IP via Proxy, 99.5% Uptime"
+    },
+    {
+      "id": "ph2_both",
+      "name": "PH-2 Premium - TCP & UDP",
+      "price": "₱1,500",
+      "benefits": "Better Routing, Lower Ping, DDoS Protection (GSL & Curt), Real IP via Proxy, 99.5% Uptime"
+    }
+  ],
+  "panelIntegration": {
+    "enabled": false,
+    "panelUrl": "https://panel.example.com",
+    "apiKey": "YOUR_API_KEY"
+  }
 }

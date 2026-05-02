@@ -14,7 +14,6 @@ class BotDatabase {
     this.warnings = new Map();
     this.reviews = new Map();
     this.reviewId = 0;
-    this.userBalances = new Map();
     this.notes = new Map();
     this.guildSettings = new Map();
     this.badges = new Map();
@@ -38,6 +37,7 @@ class BotDatabase {
     this.appealId = 0;
     this.joinLogs = [];
     this.paidRoles = new Map(); // Track paid role assignments: userId => { roleId, guildId, expiresAt }
+    this.sales = []; // Store sales records
 
     // Database file paths
     this.dataDir = path.join(__dirname, 'data');
@@ -61,7 +61,6 @@ class BotDatabase {
     if (!fs.existsSync(this.dbFile)) {
       const defaultData = {
         userStats: {},
-        userBalances: {},
         badges: {},
         userProfiles: {},
         guildSettings: {},
@@ -85,7 +84,8 @@ class BotDatabase {
         appealId: 0,
         joinLogs: [],
         logs: [],
-        paidRoles: {}
+        paidRoles: {},
+        sales: []
       };
       fs.writeFileSync(this.dbFile, JSON.stringify(defaultData, null, 2));
       console.log('📝 Database file created');
@@ -97,7 +97,6 @@ class BotDatabase {
     try {
       const data = {
         userStats: Object.fromEntries(this.userStats),
-        userBalances: Object.fromEntries(this.userBalances),
         badges: Object.fromEntries(this.badges),
         userProfiles: Object.fromEntries(this.userProfiles),
         guildSettings: Object.fromEntries(this.guildSettings),
@@ -121,7 +120,8 @@ class BotDatabase {
         appealId: this.appealId,
         joinLogs: this.joinLogs,
         logs: this.logs,
-        paidRoles: Object.fromEntries(this.paidRoles)
+        paidRoles: Object.fromEntries(this.paidRoles),
+        sales: this.sales
       };
 
       fs.writeFileSync(this.dbFile, JSON.stringify(data, null, 2));
@@ -144,12 +144,6 @@ class BotDatabase {
       if (data.userStats) {
         Object.entries(data.userStats).forEach(([id, stats]) => {
           this.userStats.set(id, stats);
-        });
-      }
-
-      if (data.userBalances) {
-        Object.entries(data.userBalances).forEach(([id, balance]) => {
-          this.userBalances.set(id, balance);
         });
       }
 
@@ -281,6 +275,10 @@ class BotDatabase {
         });
       }
 
+      if (data.sales) {
+        this.sales = Array.isArray(data.sales) ? data.sales : [];
+      }
+
       console.log('📂 Database loaded from JSON');
     } catch (err) {
       console.error('❌ Error loading database:', err.message);
@@ -366,20 +364,6 @@ class BotDatabase {
     return reviews.reduce((sum, r) => sum + r.rating, 0) / reviews.length;
   }
 
-  // Balance Methods
-  getBalance(userId) {
-    return this.userBalances.get(userId) || 1000;
-  }
-
-  updateBalance(userId, amount) {
-    this.userBalances.set(userId, Math.max(0, amount));
-  }
-
-  addBalance(userId, amount) {
-    const current = this.getBalance(userId);
-    this.userBalances.set(userId, current + amount);
-  }
-
   // Notes Methods
   addNote(userId, note) {
     if (!this.notes.has(userId)) {
@@ -408,7 +392,7 @@ class BotDatabase {
   }
 
   // Ticket Methods
-  createTicket(guildId, userId, reason) {
+  createTicket(guildId, userId, reason, selectedPlan = null) {
     const ticketId = generateUniqueId('ticket_');
     this.ticketCounter++;
     const ticket = {
@@ -417,6 +401,7 @@ class BotDatabase {
       guildId,
       userId,
       reason,
+      selectedPlan: selectedPlan,
       status: 'open',
       messages: [],
       channelId: null,
@@ -954,10 +939,15 @@ class BotDatabase {
     });
   }
 
-  // Paid Roles Methods
+  // Paid Roles Methods - Support multiple roles per user (one per guild)
   assignPaidRole(userId, roleId, guildId, durationDays = 30) {
     const expiresAt = Date.now() + (durationDays * 24 * 60 * 60 * 1000);
-    this.paidRoles.set(userId, {
+    
+    // Create composite key for user + guild
+    const key = `${userId}_${guildId}`;
+    
+    this.paidRoles.set(key, {
+      userId,
       roleId,
       guildId,
       expiresAt,
@@ -965,27 +955,72 @@ class BotDatabase {
     });
   }
 
-  getPaidRole(userId) {
-    return this.paidRoles.get(userId);
+  getPaidRole(userId, guildId) {
+    const key = `${userId}_${guildId}`;
+    return this.paidRoles.get(key);
   }
 
-  removePaidRole(userId) {
-    this.paidRoles.delete(userId);
+  removePaidRole(userId, guildId) {
+    const key = `${userId}_${guildId}`;
+    this.paidRoles.delete(key);
   }
 
   getExpiredPaidRoles() {
     const now = Date.now();
     return Array.from(this.paidRoles.entries())
       .filter(([_, roleData]) => roleData.expiresAt <= now)
-      .map(([userId, roleData]) => ({ userId, ...roleData }));
+      .map(([key, roleData]) => roleData);
   }
 
   cleanupExpiredPaidRoles() {
     const expired = this.getExpiredPaidRoles();
     expired.forEach(roleData => {
-      this.removePaidRole(roleData.userId);
+      this.removePaidRole(roleData.userId, roleData.guildId);
     });
     return expired;
+  }
+
+  // Get all paid roles for a user across all guilds
+  getPaidRoles(userId) {
+    return Array.from(this.paidRoles.values())
+      .filter(role => role.userId === userId);
+  }
+
+  // Renew/extend a paid role expiration
+  renewPaidRole(userId, roleId, guildId, newExpirationDate) {
+    const key = `${userId}_${guildId}`;
+    const currentRole = this.paidRoles.get(key);
+    if (currentRole && currentRole.roleId === roleId) {
+      this.paidRoles.set(key, {
+        ...currentRole,
+        expiresAt: newExpirationDate instanceof Date ? newExpirationDate.getTime() : newExpirationDate
+      });
+      return true;
+    }
+    return false;
+  }
+
+  // Sales management
+  getSales() {
+    return this.sales || [];
+  }
+
+  addSale(saleData) {
+    if (!this.sales) this.sales = [];
+    this.sales.push(saleData);
+    this.save();
+    return saleData;
+  }
+
+  deleteSale(saleId) {
+    if (!this.sales) return false;
+    const initialLength = this.sales.length;
+    this.sales = this.sales.filter(sale => sale.saleId !== saleId);
+    if (this.sales.length < initialLength) {
+      this.save();
+      return true;
+    }
+    return false;
   }
 
   close() {

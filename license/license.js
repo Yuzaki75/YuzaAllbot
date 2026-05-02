@@ -9,14 +9,14 @@ class LicenseManager {
     this.licenseDir = __dirname;
     this.licensePath = path.join(this.licenseDir, 'license.json');
     this.encryptionKey = 'YuzaAllbot-License-2025-Encryption'; // 32+ char key for encryption
-    this.githubUsername = 'Yuzaki75';
   }
 
-  // Generate an encrypted license key
-  generateLicense(githubRepo) {
+  // Generate an encrypted license key with password, Discord user, and GitHub profile
+  generateLicense(password, discordUser, githubProfile) {
     const licenseData = {
-      username: this.githubUsername,
-      repo: githubRepo,
+      password: password,
+      discordUser: discordUser,
+      githubProfile: githubProfile,
       created: new Date().toISOString(),
       id: crypto.randomBytes(16).toString('hex'),
     };
@@ -56,8 +56,8 @@ class LicenseManager {
     }
   }
 
-  // Load and validate license
-  async validateLicense() {
+  // Load and validate license with password, Discord user, and GitHub profile
+  async validateLicenseWithPassword(userPassword, discordUser, githubProfile) {
     try {
       if (!fs.existsSync(this.licensePath)) {
         console.error('❌ License file not found at:', this.licensePath);
@@ -68,43 +68,42 @@ class LicenseManager {
       const licenseFile = JSON.parse(fs.readFileSync(this.licensePath, 'utf8'));
       const licenseData = this.decryptData(licenseFile.key);
 
-      // Verify GitHub username matches
-      if (licenseData.username !== this.githubUsername) {
-        console.error('❌ License invalid: GitHub username mismatch');
+      // Compare the entered password with the stored password
+      if (licenseData.password !== userPassword) {
+        console.error('❌ License validation failed: Incorrect password');
+        return false;
+      }
+
+      // Verify Discord user (case-insensitive)
+      if (licenseData.discordUser.toLowerCase() !== discordUser.toLowerCase()) {
+        console.error('❌ License validation failed: Discord user mismatch');
+        console.error(`   Expected: ${licenseData.discordUser}, Got: ${discordUser}`);
+        return false;
+      }
+
+      // Verify GitHub profile (case-insensitive)
+      if (licenseData.githubProfile.toLowerCase() !== githubProfile.toLowerCase()) {
+        console.error('❌ License validation failed: GitHub profile mismatch');
+        console.error(`   Expected: ${licenseData.githubProfile}, Got: ${githubProfile}`);
         return false;
       }
 
       console.log('✅ License validated successfully!');
-      console.log(`   Repository: ${licenseData.repo}`);
+      
+      // Mask sensitive information
+      const maskString = (str, visibleChars = 3) => {
+        if (str.length <= visibleChars * 2) return '*'.repeat(str.length);
+        return str.substring(0, visibleChars) + '*'.repeat(str.length - visibleChars * 2) + str.substring(str.length - visibleChars);
+      };
+      
+      console.log(`   Discord User: ${maskString(licenseData.discordUser, 2)}`);
+      console.log(`   GitHub Profile: ${maskString(licenseData.githubProfile, 4)}`);
+      console.log(`   License ID: ${maskString(licenseData.id, 4)}`);
+      console.log(`   Created: ${new Date(licenseData.created).toLocaleDateString()}`);
       return true;
     } catch (error) {
       console.error('❌ License validation failed:', error.message);
       return false;
-    }
-  }
-
-  // Check if GitHub repo link has changed
-  async checkRepositoryChange(currentRepo) {
-    try {
-      if (!fs.existsSync(this.licensePath)) {
-        return null; // No previous license to compare
-      }
-
-      const licenseFile = JSON.parse(fs.readFileSync(this.licensePath, 'utf8'));
-      const licenseData = this.decryptData(licenseFile.key);
-
-      if (licenseData.repo !== currentRepo) {
-        return {
-          changed: true,
-          oldRepo: licenseData.repo,
-          newRepo: currentRepo,
-        };
-      }
-
-      return { changed: false };
-    } catch (error) {
-      console.error('Error checking repository:', error.message);
-      return null;
     }
   }
 
@@ -123,6 +122,21 @@ class LicenseManager {
     });
   }
 
+  // Ask for password input (hidden)
+  async askPassword(message) {
+    return new Promise((resolve) => {
+      const rl = readline.createInterface({
+        input: process.stdin,
+        output: process.stdout,
+      });
+
+      rl.question(message, (answer) => {
+        rl.close();
+        resolve(answer);
+      });
+    });
+  }
+
   // Delete bot files with confirmation
   async deleteFiles(filesToDelete = []) {
     const botRoot = path.join(__dirname, '..');
@@ -135,7 +149,7 @@ class LicenseManager {
 
     const files = filesToDelete.length > 0 ? filesToDelete : defaultFiles;
 
-    const message = `Repository link has changed. This will delete the following files:\n${files.map(f => `  - ${path.basename(f)}`).join('\n')}\n\nDo you want to proceed?`;
+    const message = `License compromised! This will delete the following files:\n${files.map(f => `  - ${path.basename(f)}`).join('\n')}\n\nDo you want to proceed?`;
 
     const confirmed = await this.askConfirmation(message);
 
@@ -159,8 +173,8 @@ class LicenseManager {
   }
 
   // Setup license (called during first run)
-  async setupLicense(githubRepo) {
-    const encrypted = this.generateLicense(githubRepo);
+  async setupLicense(password, discordUser, githubProfile) {
+    const encrypted = this.generateLicense(password, discordUser, githubProfile);
 
     const licenseFile = {
       key: encrypted,
@@ -169,6 +183,8 @@ class LicenseManager {
 
     fs.writeFileSync(this.licensePath, JSON.stringify(licenseFile, null, 2));
     console.log('✅ License created successfully!');
+    console.log(`   Discord User: ${discordUser}`);
+    console.log(`   GitHub Profile: ${githubProfile}`);
     console.log(`   Saved to: ${this.licensePath}`);
     return true;
   }

@@ -1,6 +1,11 @@
 {
-  "userStats": {},
-  "userBalances": {},
+  "userStats": {
+    "1137706603446026240": {
+      "messages": 22,
+      "commands": 7,
+      "joinedAt": "2026-03-23T13:03:49.282Z"
+    }
+  },
   "badges": {},
   "userProfiles": {},
   "guildSettings": {},
@@ -46,10 +51,107 @@
       "locked": false,
       "createdAt": "2026-02-15T11:49:03.807Z",
       "closedAt": null
+    },
+    "ticket_1774678518081_J1KF8N7": {
+      "id": "ticket_1774678518081_J1KF8N7",
+      "number": 4,
+      "guildId": "1459548789848281140",
+      "userId": "1137706603446026240",
+      "reason": "Buy Plan",
+      "selectedPlan": "Skeleton Plan",
+      "status": "closed",
+      "messages": [],
+      "channelId": "1487334247458144256",
+      "claimedBy": "1137706603446026240",
+      "locked": false,
+      "createdAt": "2026-03-28T06:15:18.081Z",
+      "closedAt": "2026-03-28T06:15:34.360Z"
+    },
+    "ticket_1774678552945_UKJ9GH2": {
+      "id": "ticket_1774678552945_UKJ9GH2",
+      "number": 5,
+      "guildId": "1459548789848281140",
+      "userId": "1137706603446026240",
+      "reason": "General support",
+      "selectedPlan": null,
+      "status": "closed",
+      "messages": [],
+      "channelId": "1487334393134714922",
+      "claimedBy": null,
+      "locked": false,
+      "createdAt": "2026-03-28T06:15:52.945Z",
+      "closedAt": "2026-03-28T06:15:57.950Z"
+    },
+    "ticket_1777528683870_7V5VICH": {
+      "id": "ticket_1777528683870_7V5VICH",
+      "number": 6,
+      "guildId": "1268847220635996221",
+      "userId": "1137706603446026240",
+      "reason": "General Support",
+      "selectedPlan": "User requested support",
+      "status": "open",
+      "messages": [],
+      "channelId": null,
+      "claimedBy": null,
+      "locked": false,
+      "createdAt": "2026-04-30T05:58:03.870Z",
+      "closedAt": null
+    },
+    "ticket_1777528686897_IFZSTYA": {
+      "id": "ticket_1777528686897_IFZSTYA",
+      "number": 7,
+      "guildId": "1268847220635996221",
+      "userId": "1137706603446026240",
+      "reason": "Bug Report",
+      "selectedPlan": "User reported a bug",
+      "status": "open",
+      "messages": [],
+      "channelId": null,
+      "claimedBy": null,
+      "locked": false,
+      "createdAt": "2026-04-30T05:58:06.897Z",
+      "closedAt": null
+    },
+    "ticket_1777528690991_HMC6DYG": {
+      "id": "ticket_1777528690991_HMC6DYG",
+      "number": 8,
+      "guildId": "1268847220635996221",
+      "userId": "1137706603446026240",
+      "reason": "General Support",
+      "selectedPlan": "User requested support",
+      "status": "open",
+      "messages": [],
+      "channelId": null,
+      "claimedBy": null,
+      "locked": false,
+      "createdAt": "2026-04-30T05:58:10.991Z",
+      "closedAt": null
+    },
+    "ticket_1777528696707_ZE2SRD5": {
+      "id": "ticket_1777528696707_ZE2SRD5",
+      "number": 9,
+      "guildId": "1268847220635996221",
+      "userId": "1137706603446026240",
+      "reason": "Buy Plan",
+      "selectedPlan": "Pig Plan",
+      "status": "open",
+      "messages": [],
+      "channelId": null,
+      "claimedBy": null,
+      "locked": false,
+      "createdAt": "2026-04-30T05:58:16.708Z",
+      "closedAt": null
     }
   },
-  "ticketPanels": {},
-  "ticketCounter": 3,
+  "ticketPanels": {
+    "1268847220635996221": {
+      "guildId": "1268847220635996221",
+      "channelId": "1450329707399745598",
+      "messageId": "1500148426573217992",
+      "createdAt": "2026-05-02T14:54:17.471Z"
+    }
+  },
+  "ticketCounter": 9,
   "polls": {},
   "reviews": {},
   "warnings": {},
@@ -66,5 +168,78 @@
   "appeals": {},
   "appealId": 0,
   "joinLogs": [],
-  "logs": []
+  "logs": [
+    {
+      "type": "command",
+      "userId": "1137706603446026240",
+      "action": "help",
+      "details": {
+        "guildId": "1268847220635996221",
+        "executionTime": 0
+      },
+      "timestamp": "2026-04-06T04:21:03.526Z"
+    },
+    {
+      "type": "command",
+      "userId": "1137706603446026240",
+      "action": "help",
+      "details": {
+        "guildId": "1268847220635996221",
+        "executionTime": 0
+      },
+      "timestamp": "2026-04-06T04:22:21.244Z"
+    },
+    {
+      "type": "command",
+      "userId": "1137706603446026240",
+      "action": "busy",
+      "details": {
+        "guildId": "1268847220635996221",
+        "executionTime": 0
+      },
+      "timestamp": "2026-04-06T04:24:04.107Z"
+    },
+    {
+      "type": "command",
+      "userId": "1137706603446026240",
+      "action": "dashboard",
+      "details": {
+        "guildId": "1268847220635996221",
+        "executionTime": 0
+      },
+      "timestamp": "2026-04-06T05:09:23.054Z"
+    },
+    {
+      "type": "command",
+      "userId": "1137706603446026240",
+      "action": "help",
+      "details": {
+        "guildId": "1268847220635996221",
+        "executionTime": 0
+      },
+      "timestamp": "2026-04-17T15:14:19.941Z"
+    },
+    {
+      "type": "command",
+      "userId": "1137706603446026240",
+      "action": "ticket",
+      "details": {
+        "guildId": "1268847220635996221",
+        "executionTime": 0
+      },
+      "timestamp": "2026-04-17T15:22:30.347Z"
+    },
+    {
+      "type": "command",
+      "userId": "1137706603446026240",
+      "action": "paid",
+      "details": {
+        "guildId": "1268847220635996221",
+        "executionTime": 0
+      },
+      "timestamp": "2026-04-27T11:10:51.797Z"
+    }
+  ],
+  "paidRoles": {},
+  "sales": []
 }

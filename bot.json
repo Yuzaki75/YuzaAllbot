@@ -51,6 +51,36 @@
             "user_editable": true,
             "rules": "required|string|between:2,3",
             "field_type": "text"
+        },
+        {
+            "name": "Discord User",
+            "description": "Discord bot token or user ID for authentication.",
+            "env_variable": "DISCORD_USER",
+            "default_value": "",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "required|string",
+            "field_type": "text"
+        },
+        {
+            "name": "GitHub Page",
+            "description": "GitHub repository link or username.",
+            "env_variable": "GITHUB_PAGE",
+            "default_value": "",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "string",
+            "field_type": "text"
+        },
+        {
+            "name": "Password",
+            "description": "Bot password or authentication secret.",
+            "env_variable": "BOT_PASSWORD",
+            "default_value": "",
+            "user_viewable": false,
+            "user_editable": true,
+            "rules": "string",
+            "field_type": "text"
         }
     ]
 }
