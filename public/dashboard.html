@@ -1,0 +1,1112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Admin Dashboard - Yuzaki Bot</title>
+    <link rel="stylesheet" href="styles.css">
+    <!-- Chart.js for sales analytics -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+</head>
+<body>
+    <div class="dashboard-container">
+        <!-- Sidebar -->
+        <aside class="sidebar">
+            <div class="sidebar-header">
+                <h1>🤖 Yuzaki Bot</h1>
+                <p>Admin Panel</p>
+            </div>
+
+            <nav class="sidebar-nav">
+                <a href="#" class="nav-link active" data-section="overview">📊 Overview</a>
+                <a href="#" class="nav-link" data-section="sales">💰 Sales</a>
+                <a href="#" class="nav-link" data-section="settings">⚙️ Settings</a>
+                <a href="#" class="nav-link" data-section="moderation">🛡️ Moderation</a>
+                <a href="#" class="nav-link" data-section="premium">👑 Premium</a>
+                <a href="#" class="nav-link" data-section="users">👥 Users</a>
+                <a href="#" class="nav-link" data-section="owner">🟢 Owner Status</a>
+            </nav>
+
+            <div class="sidebar-footer">
+                <button id="logoutBtn" class="btn-logout">Logout</button>
+            </div>
+        </aside>
+
+        <!-- Main Content -->
+        <main class="main-content">
+            <header class="dashboard-header">
+                <div class="header-title">
+                    <h2 id="sectionTitle">Dashboard Overview</h2>
+                </div>
+                <div class="header-info">
+                    <span id="timestamp" class="timestamp"></span>
+                </div>
+            </header>
+
+            <div class="content-area">
+
+                <!-- Overview Section -->
+                <section id="overview" class="section">
+                    <h3>Bot Status</h3>
+                    <div class="stats-grid">
+                        <div class="stat-card">
+                            <h4>Command Prefix</h4>
+                            <p id="prefixStat" class="stat-value">z!</p>
+                        </div>
+                        <div class="stat-card">
+                            <h4>Guilds</h4>
+                            <p id="guildsStat" class="stat-value">0</p>
+                        </div>
+                        <div class="stat-card">
+                            <h4>Welcome Messages</h4>
+                            <p id="welcomeStat" class="stat-value">Disabled</p>
+                        </div>
+                        <div class="stat-card">
+                            <h4>Spam Detection</h4>
+                            <p id="spamStat" class="stat-value">Enabled</p>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- Settings Section -->
+                <section id="settings" class="section" style="display: none;">
+                    <h3>Bot Settings</h3>
+
+                    <div class="settings-group">
+                        <h4>Command Prefix</h4>
+                        <div class="settings-item">
+                            <input type="text" id="prefixInput" maxlength="3" placeholder="e.g., z!">
+                            <button class="btn-primary" onclick="updatePrefix()">Update Prefix</button>
+                        </div>
+                    </div>
+
+                    <div class="settings-group">
+                        <h4>Features</h4>
+                        <label class="checkbox-item">
+                            <input type="checkbox" id="welcomeToggle">
+                            <span>Enable Welcome Messages</span>
+                        </label>
+                        <label class="checkbox-item">
+                            <input type="checkbox" id="spamToggle" checked>
+                            <span>Enable Spam Detection</span>
+                        </label>
+                    </div>
+
+                    <div class="settings-actions">
+                        <button class="btn-primary" onclick="saveSettings()">Save Settings</button>
+                    </div>
+
+                    <div id="settingsMessage" class="message" style="display: none;"></div>
+                </section>
+
+                <!-- Moderation Section -->
+                <section id="moderation" class="section" style="display: none;">
+                    <h3>Moderation Logs</h3>
+
+                    <div class="moderation-filters">
+                        <input type="text" id="userSearch" placeholder="Search by user ID...">
+                        <button class="btn-secondary" onclick="loadModerationLogs()">Refresh</button>
+                    </div>
+
+                    <table class="logs-table">
+                        <thead>
+                            <tr>
+                                <th>Type</th>
+                                <th>User ID</th>
+                                <th>Moderator</th>
+                                <th>Reason</th>
+                                <th>Date</th>
+                            </tr>
+                        </thead>
+                        <tbody id="moderationTable">
+                            <tr><td colspan="5" class="text-center">No logs found</td></tr>
+                        </tbody>
+                    </table>
+
+                    <div class="moderation-actions">
+                        <h4>Warn User</h4>
+                        <div class="form-group">
+                            <input type="text" id="warnUserId" placeholder="User ID" maxlength="20">
+                            <input type="text" id="warnReason" placeholder="Reason">
+                            <button class="btn-primary" onclick="warnUser()">Warn</button>
+                        </div>
+                    </div>
+
+                    <div id="moderationMessage" class="message" style="display: none;"></div>
+                </section>
+
+                <!-- Premium Section -->
+                <section id="premium" class="section" style="display: none;">
+                    <h3>Premium Management</h3>
+
+                    <div class="premium-actions">
+                        <h4>Assign Premium Role</h4>
+                        <div class="form-group">
+                            <input type="text" id="premiumUserId" placeholder="User ID" maxlength="20">
+                            <input type="text" id="premiumRoleId" placeholder="Role ID" maxlength="20">
+                            <input type="number" id="premiumDays" placeholder="Days" min="1" max="365" value="30">
+                            <button class="btn-primary" onclick="assignPremium()">Assign</button>
+                        </div>
+                    </div>
+
+                    <div id="premiumMessage" class="message" style="display: none;"></div>
+                </section>
+
+                <!-- Users Section -->
+                <section id="users" class="section" style="display: none;">
+                    <h3>User Management</h3>
+
+                    <div class="user-search">
+                        <h4>Search User</h4>
+                        <div class="form-group">
+                            <input type="text" id="searchUserId" placeholder="Enter User ID" maxlength="20">
+                            <button class="btn-secondary" onclick="searchUser()">Search</button>
+                        </div>
+                    </div>
+
+                    <div id="userResults" class="user-results" style="display: none;">
+                        <h4>User Stats</h4>
+                        <div class="stat-card">
+                            <p><strong>Messages:</strong> <span id="userMessages">0</span></p>
+                            <p><strong>Commands:</strong> <span id="userCommands">0</span></p>
+                            <p><strong>Level:</strong> <span id="userLevel">0</span></p>
+                        </div>
+                    </div>
+
+                    <div id="userMessage" class="message" style="display: none;"></div>
+                </section>
+
+                <!-- ========== SALES MANAGEMENT SECTION (ENHANCED) ========== -->
+                <section id="sales" class="section" style="display: none;">
+                    <h3>💰 Sales Management</h3>
+
+                    <!-- KPI Cards -->
+                    <div class="sales-kpi-grid">
+                        <div class="sales-kpi-card revenue">
+                            <span class="kpi-icon">💵</span>
+                            <div class="kpi-label">Total Revenue</div>
+                            <div class="kpi-value" id="kpiTotalRevenue">$0.00</div>
+                        </div>
+                        <div class="sales-kpi-card count">
+                            <span class="kpi-icon">🧾</span>
+                            <div class="kpi-label">Total Sales</div>
+                            <div class="kpi-value" id="kpiTotalSales">0</div>
+                        </div>
+                        <div class="sales-kpi-card month">
+                            <span class="kpi-icon">📅</span>
+                            <div class="kpi-label">This Month</div>
+                            <div class="kpi-value" id="kpiMonthRevenue">$0.00</div>
+                        </div>
+                        <div class="sales-kpi-card avg">
+                            <span class="kpi-icon">📈</span>
+                            <div class="kpi-label">Avg Sale Value</div>
+                            <div class="kpi-value" id="kpiAvgSale">$0.00</div>
+                        </div>
+                        <div class="sales-kpi-card complete">
+                            <span class="kpi-icon">✅</span>
+                            <div class="kpi-label">Completed</div>
+                            <div class="kpi-value" id="kpiCompleted">0</div>
+                        </div>
+                        <div class="sales-kpi-card pending">
+                            <span class="kpi-icon">⏳</span>
+                            <div class="kpi-label">Pending</div>
+                            <div class="kpi-value" id="kpiPending">0</div>
+                        </div>
+                    </div>
+
+                    <!-- Charts -->
+                    <div class="sales-charts-row">
+                        <div class="sales-chart-card">
+                            <h4>📊 Monthly Revenue Trend (Last 6 Months)</h4>
+                            <div class="chart-canvas-wrapper">
+                                <canvas id="revenueChart"></canvas>
+                            </div>
+                        </div>
+                        <div class="sales-chart-card">
+                            <h4>🏆 Top Products by Revenue</h4>
+                            <ul class="top-products-list" id="topProductsList">
+                                <li><span class="product-rank">#1</span><span class="product-name" style="color:var(--text-secondary)">No data yet</span></li>
+                            </ul>
+                        </div>
+                    </div>
+
+                    <!-- Add Sale Form -->
+                    <div class="sales-form-card">
+                        <h4>➕ Record New Sale</h4>
+                        <div class="sales-form-row">
+                            <div class="sales-form-field">
+                                <label>Customer Name</label>
+                                <input type="text" id="saleCustomerName" placeholder="e.g., John Doe">
+                            </div>
+                            <div class="sales-form-field">
+                                <label>Customer Email</label>
+                                <input type="email" id="saleCustomerEmail" placeholder="customer@email.com">
+                            </div>
+                            <div class="sales-form-field">
+                                <label>Customer / Discord ID</label>
+                                <input type="text" id="saleCustomerId" placeholder="Discord User ID" maxlength="20">
+                            </div>
+                        </div>
+                        <div class="sales-form-row">
+                            <div class="sales-form-field">
+                                <label>Product / Service <span style="color:var(--error-color)">*</span></label>
+                                <input type="text" id="saleProduct" placeholder="e.g., Premium Plan, Custom Bot" required>
+                            </div>
+                            <div class="sales-form-field">
+                                <label>Amount ($) <span style="color:var(--error-color)">*</span></label>
+                                <input type="number" id="saleAmount" placeholder="0.00" step="0.01" min="0" required>
+                            </div>
+                            <div class="sales-form-field">
+                                <label>Payment Method</label>
+                                <select id="salePaymentMethod">
+                                    <option value="">Select method...</option>
+                                    <option value="PayPal">PayPal</option>
+                                    <option value="GCash">GCash</option>
+                                    <option value="Bank Transfer">Bank Transfer</option>
+                                    <option value="Crypto">Crypto</option>
+                                    <option value="Cash">Cash</option>
+                                    <option value="Other">Other</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="sales-form-row">
+                            <div class="sales-form-field">
+                                <label>Status</label>
+                                <select id="saleStatus">
+                                    <option value="completed">✅ Completed</option>
+                                    <option value="pending">⏳ Pending</option>
+                                    <option value="cancelled">❌ Cancelled</option>
+                                </select>
+                            </div>
+                            <div class="sales-form-field" style="grid-column: span 2;">
+                                <label>Notes / Description</label>
+                                <textarea id="saleNotes" placeholder="Optional notes about this sale..."></textarea>
+                            </div>
+                        </div>
+                        <div class="sales-form-actions">
+                            <button class="btn-primary" onclick="addSale()">💾 Record Sale</button>
+                            <button class="btn-secondary" onclick="clearSaleForm()">🗑️ Clear</button>
+                        </div>
+                        <div id="salesMessage" class="message" style="display: none;"></div>
+                    </div>
+
+                    <!-- Filter + History -->
+                    <div class="sales-section-header">
+                        <h4>📋 Sales History</h4>
+                        <div class="sales-actions-bar">
+                            <button class="btn-export" onclick="exportSalesCSV()">⬇️ Export CSV</button>
+                        </div>
+                    </div>
+
+                    <div class="sales-filter-bar">
+                        <div class="sales-filter-row">
+                            <div class="sales-filter-field">
+                                <label>Search Customer</label>
+                                <input type="text" id="filterCustomer" placeholder="Name, email, or ID...">
+                            </div>
+                            <div class="sales-filter-field">
+                                <label>Month</label>
+                                <select id="filterMonth">
+                                    <option value="">All Months</option>
+                                    <option value="0">January</option>
+                                    <option value="1">February</option>
+                                    <option value="2">March</option>
+                                    <option value="3">April</option>
+                                    <option value="4">May</option>
+                                    <option value="5">June</option>
+                                    <option value="6">July</option>
+                                    <option value="7">August</option>
+                                    <option value="8">September</option>
+                                    <option value="9">October</option>
+                                    <option value="10">November</option>
+                                    <option value="11">December</option>
+                                </select>
+                            </div>
+                            <div class="sales-filter-field">
+                                <label>Status</label>
+                                <select id="filterStatus">
+                                    <option value="">All Statuses</option>
+                                    <option value="completed">✅ Completed</option>
+                                    <option value="pending">⏳ Pending</option>
+                                    <option value="cancelled">❌ Cancelled</option>
+                                </select>
+                            </div>
+                            <div class="sales-filter-field" style="justify-content: flex-end; flex-direction: row; align-items: flex-end; gap: 8px;">
+                                <button class="btn-primary" onclick="applySalesFilter()" style="height:38px;">🔍 Filter</button>
+                                <button class="btn-secondary" onclick="clearSalesFilter()" style="height:38px;">✖ Clear</button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="sales-table-wrapper">
+                        <table class="sales-table">
+                            <thead>
+                                <tr>
+                                    <th>Date</th>
+                                    <th>Customer</th>
+                                    <th>Email</th>
+                                    <th>Product</th>
+                                    <th>Amount</th>
+                                    <th>Payment</th>
+                                    <th>Status</th>
+                                    <th>Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody id="salesTableBody">
+                                <tr><td colspan="8" class="text-center">No sales recorded</td></tr>
+                            </tbody>
+                        </table>
+
+                        <div class="sales-pagination">
+                            <span id="salesPagInfo">Showing 0 of 0 sales</span>
+                            <div class="pagination-buttons" id="salesPagButtons"></div>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- Owner Status Section -->
+                <section id="owner" class="section" style="display: none;">
+                    <h3>Owner Status Management</h3>
+
+                    <div class="status-display">
+                        <h4>Current Owner Status</h4>
+                        <div class="status-info">
+                            <p><strong>Status:</strong> <span id="currentStatus" class="status-badge">AVAILABLE</span></p>
+                            <p><strong>Reason:</strong> <span id="currentReason">Not specified</span></p>
+                            <p><strong>Set By:</strong> <span id="setBy">System</span></p>
+                            <p><strong>Updated:</strong> <span id="statusTime">--</span></p>
+                        </div>
+                    </div>
+
+                    <div class="status-actions">
+                        <h4>Set Owner Status</h4>
+
+                        <div class="button-group">
+                            <button class="btn-success" onclick="setOwnerAvailable()">🟢 Set Available</button>
+                        </div>
+
+                        <div class="busy-section">
+                            <h5>Set Busy With Reason:</h5>
+                            <div class="form-group">
+                                <input type="text" id="busyReason" placeholder="Why are you busy? (optional)" maxlength="100">
+                                <button class="btn-warning" onclick="setOwnerBusy()">🟠 Set Busy</button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div id="ownerMessage" class="message" style="display: none;"></div>
+                </section>
+
+            </div><!-- /content-area -->
+        </main>
+    </div><!-- /dashboard-container -->
+
+    <!-- ========== SALE DETAIL MODAL ========== -->
+    <div class="modal-overlay" id="saleDetailModal">
+        <div class="modal-box">
+            <div class="modal-header">
+                <h3>🧾 Sale Details</h3>
+                <button class="modal-close" onclick="closeModal()">&times;</button>
+            </div>
+            <div class="modal-detail-grid">
+                <div class="modal-detail-item">
+                    <label>Sale ID</label>
+                    <p id="modalSaleId">—</p>
+                </div>
+                <div class="modal-detail-item">
+                    <label>Date</label>
+                    <p id="modalSaleDate">—</p>
+                </div>
+                <div class="modal-detail-item">
+                    <label>Customer Name</label>
+                    <p id="modalCustomerName">—</p>
+                </div>
+                <div class="modal-detail-item">
+                    <label>Customer Email</label>
+                    <p id="modalCustomerEmail">—</p>
+                </div>
+                <div class="modal-detail-item">
+                    <label>Discord / Customer ID</label>
+                    <p id="modalCustomerId">—</p>
+                </div>
+                <div class="modal-detail-item">
+                    <label>Product</label>
+                    <p id="modalProduct">—</p>
+                </div>
+                <div class="modal-detail-item">
+                    <label>Amount</label>
+                    <p id="modalAmount" class="sale-amount">—</p>
+                </div>
+                <div class="modal-detail-item">
+                    <label>Payment Method</label>
+                    <p id="modalPaymentMethod">—</p>
+                </div>
+                <div class="modal-detail-item">
+                    <label>Status</label>
+                    <p id="modalStatus">—</p>
+                </div>
+                <div class="modal-detail-item">
+                    <label>Recorded By</label>
+                    <p id="modalRecordedBy">—</p>
+                </div>
+            </div>
+            <div class="modal-detail-item" style="margin-bottom:10px;">
+                <label style="font-size:11px;color:var(--text-secondary);text-transform:uppercase;letter-spacing:.5px;">Notes</label>
+                <p id="modalNotes" style="font-size:13px;margin-top:4px;"></p>
+            </div>
+
+            <!-- Update status inside modal -->
+            <div class="modal-status-update">
+                <label>Update Status</label>
+                <select id="modalStatusSelect">
+                    <option value="completed">✅ Completed</option>
+                    <option value="pending">⏳ Pending</option>
+                    <option value="cancelled">❌ Cancelled</option>
+                </select>
+                <button class="btn-primary" style="width:100%;" onclick="updateSaleStatus()">Save Status</button>
+            </div>
+
+            <div class="modal-footer">
+                <button class="btn-danger-small" style="padding:10px 20px;font-size:13px;" onclick="deleteSaleFromModal()">🗑️ Delete Sale</button>
+                <button class="btn-secondary" style="margin-left:auto;" onclick="closeModal()">Close</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let salesCurrentPage = 1;
+        let salesTotalPages = 1;
+        let currentModalSaleId = null;
+        let revenueChartInstance = null;
+
+        // ==================== INIT ====================
+        document.addEventListener('DOMContentLoaded', () => {
+            loadDashboardStats();
+            updateTimestamp();
+            setInterval(updateTimestamp, 1000);
+
+            document.querySelectorAll('.nav-link').forEach(link => {
+                link.addEventListener('click', e => {
+                    e.preventDefault();
+                    const section = link.dataset.section;
+                    showSection(section);
+                    document.querySelectorAll('.nav-link').forEach(l => l.classList.remove('active'));
+                    link.classList.add('active');
+                });
+            });
+
+            document.getElementById('logoutBtn').addEventListener('click', logout);
+            document.getElementById('welcomeToggle').addEventListener('change', toggleWelcome);
+            document.getElementById('spamToggle').addEventListener('change', toggleSpam);
+
+            // Close modal on overlay click
+            document.getElementById('saleDetailModal').addEventListener('click', function(e) {
+                if (e.target === this) closeModal();
+            });
+        });
+
+        // ==================== DASHBOARD ====================
+        async function loadDashboardStats() {
+            try {
+                const response = await fetch('/api/stats');
+                const data = await response.json();
+                document.getElementById('prefixStat').textContent = data.commandPrefix;
+                document.getElementById('guildsStat').textContent = data.guildIds.length;
+                document.getElementById('welcomeStat').textContent = data.enableWelcomeMessages ? 'Enabled' : 'Disabled';
+                document.getElementById('spamStat').textContent = data.enableSpamDetection ? 'Enabled' : 'Disabled';
+                document.getElementById('prefixInput').value = data.commandPrefix;
+                document.getElementById('welcomeToggle').checked = data.enableWelcomeMessages;
+                document.getElementById('spamToggle').checked = data.enableSpamDetection;
+            } catch (error) {
+                console.error('Error loading stats:', error);
+            }
+        }
+
+        function showSection(section) {
+            document.querySelectorAll('.section').forEach(s => s.style.display = 'none');
+            document.getElementById(section).style.display = 'block';
+            const titles = {
+                'overview': 'Dashboard Overview',
+                'sales': '💰 Sales Management',
+                'settings': 'Bot Settings',
+                'moderation': 'Moderation',
+                'premium': 'Premium Management',
+                'users': 'User Management',
+                'owner': 'Owner Status Management'
+            };
+            document.getElementById('sectionTitle').textContent = titles[section] || 'Dashboard';
+            if (section === 'moderation') loadModerationLogs();
+            else if (section === 'owner') loadOwnerStatus();
+            else if (section === 'sales') {
+                salesCurrentPage = 1;
+                loadSalesSummary();
+                loadSalesTable();
+                loadRevenueTrend();
+                loadTopProducts();
+            }
+        }
+
+        // ==================== SETTINGS ====================
+        async function updatePrefix() {
+            const prefix = document.getElementById('prefixInput').value;
+            if (!prefix || prefix.length < 1 || prefix.length > 3) {
+                showMessage('settingsMessage', '❌ Prefix must be 1-3 characters', false);
+                return;
+            }
+            try {
+                const response = await fetch('/api/settings/prefix', {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ prefix })
+                });
+                const data = await response.json();
+                showMessage('settingsMessage', data.message, response.ok);
+                if (response.ok) loadDashboardStats();
+            } catch (error) {
+                showMessage('settingsMessage', '❌ Error: ' + error.message, false);
+            }
+        }
+
+        async function toggleWelcome() {
+            const enabled = document.getElementById('welcomeToggle').checked;
+            try {
+                const response = await fetch('/api/settings/welcome', {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ enabled })
+                });
+                const data = await response.json();
+                showMessage('settingsMessage', data.message, response.ok);
+                if (response.ok) loadDashboardStats();
+            } catch (error) {
+                showMessage('settingsMessage', '❌ Error: ' + error.message, false);
+            }
+        }
+
+        async function toggleSpam() {
+            const enabled = document.getElementById('spamToggle').checked;
+            try {
+                const response = await fetch('/api/settings/spam', {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ enabled })
+                });
+                const data = await response.json();
+                showMessage('settingsMessage', data.message, response.ok);
+                if (response.ok) loadDashboardStats();
+            } catch (error) {
+                showMessage('settingsMessage', '❌ Error: ' + error.message, false);
+            }
+        }
+
+        async function saveSettings() { await updatePrefix(); }
+
+        // ==================== MODERATION ====================
+        async function loadModerationLogs() {
+            try {
+                const response = await fetch('/api/moderation/logs');
+                const logs = await response.json();
+                const tbody = document.getElementById('moderationTable');
+                if (logs.length === 0) {
+                    tbody.innerHTML = '<tr><td colspan="5" class="text-center">No logs found</td></tr>';
+                    return;
+                }
+                tbody.innerHTML = logs.map(log => `
+                    <tr>
+                        <td><span class="badge">${log.type}</span></td>
+                        <td>${log.userId}</td>
+                        <td>${log.moderator || 'Bot'}</td>
+                        <td>${log.reason || 'N/A'}</td>
+                        <td>${new Date(log.timestamp).toLocaleString()}</td>
+                    </tr>
+                `).join('');
+            } catch (error) {
+                console.error('Error loading logs:', error);
+            }
+        }
+
+        async function warnUser() {
+            const userId = document.getElementById('warnUserId').value;
+            const reason = document.getElementById('warnReason').value;
+            if (!userId) {
+                showMessage('moderationMessage', '❌ Please enter a user ID', false);
+                return;
+            }
+            try {
+                const response = await fetch('/api/moderation/warn', {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ guildId: 'global', userId, reason })
+                });
+                const data = await response.json();
+                showMessage('moderationMessage', data.message || '✅ User warned', response.ok);
+                if (response.ok) {
+                    document.getElementById('warnUserId').value = '';
+                    document.getElementById('warnReason').value = '';
+                    loadModerationLogs();
+                }
+            } catch (error) {
+                showMessage('moderationMessage', '❌ Error: ' + error.message, false);
+            }
+        }
+
+        // ==================== PREMIUM ====================
+        async function assignPremium() {
+            const userId = document.getElementById('premiumUserId').value;
+            const roleId = document.getElementById('premiumRoleId').value;
+            const days = parseInt(document.getElementById('premiumDays').value);
+            if (!userId || !roleId) {
+                showMessage('premiumMessage', '❌ Please fill all fields', false);
+                return;
+            }
+            try {
+                const response = await fetch('/api/premium/assign', {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ userId, roleId, days })
+                });
+                const data = await response.json();
+                showMessage('premiumMessage', data.message || '✅ Premium role assigned', response.ok);
+                if (response.ok) {
+                    document.getElementById('premiumUserId').value = '';
+                    document.getElementById('premiumRoleId').value = '';
+                }
+            } catch (error) {
+                showMessage('premiumMessage', '❌ Error: ' + error.message, false);
+            }
+        }
+
+        // ==================== USERS ====================
+        async function searchUser() {
+            const userId = document.getElementById('searchUserId').value;
+            if (!userId) {
+                showMessage('userMessage', '❌ Please enter a user ID', false);
+                return;
+            }
+            try {
+                const response = await fetch(`/api/users/stats?userId=${userId}`);
+                const data = await response.json();
+                if (response.ok && data.stats) {
+                    document.getElementById('userMessages').textContent = data.stats.messages || 0;
+                    document.getElementById('userCommands').textContent = data.stats.commands || 0;
+                    document.getElementById('userLevel').textContent = data.stats.level || 0;
+                    document.getElementById('userResults').style.display = 'block';
+                    showMessage('userMessage', '✅ User found', true);
+                } else {
+                    showMessage('userMessage', '❌ User not found', false);
+                    document.getElementById('userResults').style.display = 'none';
+                }
+            } catch (error) {
+                showMessage('userMessage', '❌ Error: ' + error.message, false);
+            }
+        }
+
+        // ==================== OWNER STATUS ====================
+        async function loadOwnerStatus() {
+            try {
+                const response = await fetch('/api/status/owner');
+                const status = await response.json();
+                const badge = document.getElementById('currentStatus');
+                badge.textContent = status.status || 'AVAILABLE';
+                badge.className = `status-badge ${status.status === 'BUSY' ? 'busy' : 'available'}`;
+                document.getElementById('currentReason').textContent = status.reason || 'Not specified';
+                document.getElementById('setBy').textContent = status.setBy || 'System';
+                document.getElementById('statusTime').textContent = new Date(status.timestamp).toLocaleString();
+            } catch (error) {
+                console.error('Error loading owner status:', error);
+            }
+        }
+
+        async function setOwnerAvailable() {
+            try {
+                const response = await fetch('/api/status/available', {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' }
+                });
+                const data = await response.json();
+                showMessage('ownerMessage', data.message || '✅ Owner status set to AVAILABLE', response.ok);
+                if (response.ok) loadOwnerStatus();
+            } catch (error) {
+                showMessage('ownerMessage', '❌ Error: ' + error.message, false);
+            }
+        }
+
+        async function setOwnerBusy() {
+            const reason = document.getElementById('busyReason').value || 'Owner is busy';
+            try {
+                const response = await fetch('/api/status/busy', {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ reason })
+                });
+                const data = await response.json();
+                showMessage('ownerMessage', data.message || '✅ Owner status set to BUSY', response.ok);
+                if (response.ok) {
+                    document.getElementById('busyReason').value = '';
+                    loadOwnerStatus();
+                }
+            } catch (error) {
+                showMessage('ownerMessage', '❌ Error: ' + error.message, false);
+            }
+        }
+
+        async function logout() {
+            try {
+                await fetch('/api/logout', { method: 'POST' });
+                window.location.href = '/';
+            } catch (error) {
+                console.error('Logout error:', error);
+            }
+        }
+
+        // ==================== SALES MANAGEMENT ====================
+
+        async function loadSalesSummary() {
+            try {
+                const response = await fetch('/api/sales/summary');
+                const data = await response.json();
+                document.getElementById('kpiTotalRevenue').textContent = `$${(data.totalRevenue || 0).toFixed(2)}`;
+                document.getElementById('kpiTotalSales').textContent = data.totalSales || 0;
+                document.getElementById('kpiMonthRevenue').textContent = `$${(data.monthRevenue || 0).toFixed(2)}`;
+                document.getElementById('kpiAvgSale').textContent = `$${(data.avgSale || 0).toFixed(2)}`;
+                document.getElementById('kpiCompleted').textContent = data.completedSales || 0;
+                document.getElementById('kpiPending').textContent = data.pendingSales || 0;
+            } catch (error) {
+                console.error('Error loading sales summary:', error);
+            }
+        }
+
+        async function loadRevenueTrend() {
+            try {
+                const response = await fetch('/api/sales/trend');
+                const months = await response.json();
+
+                const labels = months.map(m => m.label);
+                const revenues = months.map(m => m.revenue);
+                const counts = months.map(m => m.count);
+
+                if (revenueChartInstance) {
+                    revenueChartInstance.destroy();
+                }
+
+                const ctx = document.getElementById('revenueChart').getContext('2d');
+                revenueChartInstance = new Chart(ctx, {
+                    type: 'bar',
+                    data: {
+                        labels,
+                        datasets: [
+                            {
+                                label: 'Revenue ($)',
+                                data: revenues,
+                                backgroundColor: 'rgba(88, 101, 242, 0.7)',
+                                borderColor: '#5865F2',
+                                borderWidth: 1,
+                                borderRadius: 5,
+                                yAxisID: 'y'
+                            },
+                            {
+                                label: 'Sales Count',
+                                data: counts,
+                                type: 'line',
+                                borderColor: '#43B581',
+                                backgroundColor: 'rgba(67, 181, 129, 0.15)',
+                                pointBackgroundColor: '#43B581',
+                                tension: 0.4,
+                                yAxisID: 'y1'
+                            }
+                        ]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        plugins: {
+                            legend: {
+                                labels: { color: '#B9BBBE', font: { size: 11 } }
+                            }
+                        },
+                        scales: {
+                            x: {
+                                ticks: { color: '#B9BBBE', font: { size: 11 } },
+                                grid: { color: 'rgba(255,255,255,0.05)' }
+                            },
+                            y: {
+                                type: 'linear',
+                                position: 'left',
+                                ticks: { color: '#B9BBBE', font: { size: 11 }, callback: v => '$' + v },
+                                grid: { color: 'rgba(255,255,255,0.07)' }
+                            },
+                            y1: {
+                                type: 'linear',
+                                position: 'right',
+                                ticks: { color: '#43B581', font: { size: 11 }, stepSize: 1 },
+                                grid: { drawOnChartArea: false }
+                            }
+                        }
+                    }
+                });
+            } catch (error) {
+                console.error('Error loading revenue trend:', error);
+            }
+        }
+
+        async function loadTopProducts() {
+            try {
+                const response = await fetch('/api/sales/top-products');
+                const products = await response.json();
+                const list = document.getElementById('topProductsList');
+
+                if (products.length === 0) {
+                    list.innerHTML = '<li><span class="product-name" style="color:var(--text-secondary)">No sales data yet</span></li>';
+                    return;
+                }
+
+                list.innerHTML = products.map((p, i) => `
+                    <li>
+                        <span class="product-rank">#${i + 1}</span>
+                        <span class="product-name">${escapeHtml(p.name)}</span>
+                        <span class="product-revenue">$${p.revenue.toFixed(2)}</span>
+                    </li>
+                `).join('');
+            } catch (error) {
+                console.error('Error loading top products:', error);
+            }
+        }
+
+        async function loadSalesTable(page = salesCurrentPage) {
+            try {
+                const customer = document.getElementById('filterCustomer').value;
+                const month = document.getElementById('filterMonth').value;
+                const status = document.getElementById('filterStatus').value;
+
+                const params = new URLSearchParams({ page, limit: 10 });
+                if (customer) params.append('customer', customer);
+                if (month !== '') params.append('month', month);
+                if (status) params.append('status', status);
+
+                const response = await fetch('/api/sales/list?' + params.toString());
+                const data = await response.json();
+
+                const tbody = document.getElementById('salesTableBody');
+                const sales = data.sales || [];
+                salesTotalPages = data.pages || 1;
+                salesCurrentPage = data.page || 1;
+
+                if (sales.length === 0) {
+                    tbody.innerHTML = '<tr><td colspan="8" class="text-center">No sales found</td></tr>';
+                } else {
+                    tbody.innerHTML = sales.map(sale => `
+                        <tr>
+                            <td>${new Date(sale.date).toLocaleDateString()}</td>
+                            <td>${escapeHtml(sale.customerName || 'N/A')}</td>
+                            <td style="font-size:12px;color:var(--text-secondary)">${escapeHtml(sale.customerEmail || '—')}</td>
+                            <td>${escapeHtml(sale.product)}</td>
+                            <td class="sale-amount">$${parseFloat(sale.amount).toFixed(2)}</td>
+                            <td>${escapeHtml(sale.paymentMethod || 'N/A')}</td>
+                            <td>${statusBadge(sale.status)}</td>
+                            <td>
+                                <button class="btn-small" onclick="viewSaleDetails('${sale.saleId}')">👁 View</button>
+                                <button class="btn-danger-small" onclick="deleteSale('${sale.saleId}')">🗑</button>
+                            </td>
+                        </tr>
+                    `).join('');
+                }
+
+                renderSalesPagination(data.total || 0, data.page || 1, data.pages || 1);
+            } catch (error) {
+                console.error('Error loading sales:', error);
+            }
+        }
+
+        function renderSalesPagination(total, page, pages) {
+            document.getElementById('salesPagInfo').textContent = `Showing ${total > 0 ? ((page - 1) * 10) + 1 : 0}–${Math.min(page * 10, total)} of ${total} sales`;
+            const container = document.getElementById('salesPagButtons');
+            let html = `<button class="btn-page" onclick="goToSalesPage(${page - 1})" ${page <= 1 ? 'disabled' : ''}>‹ Prev</button>`;
+            const start = Math.max(1, page - 2);
+            const end = Math.min(pages, page + 2);
+            for (let p = start; p <= end; p++) {
+                html += `<button class="btn-page ${p === page ? 'active' : ''}" onclick="goToSalesPage(${p})">${p}</button>`;
+            }
+            html += `<button class="btn-page" onclick="goToSalesPage(${page + 1})" ${page >= pages ? 'disabled' : ''}>Next ›</button>`;
+            container.innerHTML = html;
+        }
+
+        function goToSalesPage(page) {
+            if (page < 1 || page > salesTotalPages) return;
+            salesCurrentPage = page;
+            loadSalesTable(page);
+        }
+
+        function statusBadge(status) {
+            const s = status || 'completed';
+            const labels = { completed: '✅ Completed', pending: '⏳ Pending', cancelled: '❌ Cancelled' };
+            return `<span class="sale-status ${s}">${labels[s] || s}</span>`;
+        }
+
+        function applySalesFilter() {
+            salesCurrentPage = 1;
+            loadSalesTable(1);
+        }
+
+        function clearSalesFilter() {
+            document.getElementById('filterCustomer').value = '';
+            document.getElementById('filterMonth').value = '';
+            document.getElementById('filterStatus').value = '';
+            salesCurrentPage = 1;
+            loadSalesTable(1);
+        }
+
+        async function addSale() {
+            const product = document.getElementById('saleProduct').value.trim();
+            const amount = parseFloat(document.getElementById('saleAmount').value);
+
+            if (!product) {
+                showMessage('salesMessage', '❌ Product/Service name is required', false);
+                return;
+            }
+            if (!amount || amount <= 0) {
+                showMessage('salesMessage', '❌ Please enter a valid amount greater than 0', false);
+                return;
+            }
+
+            try {
+                const response = await fetch('/api/sales/create', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        customerId: document.getElementById('saleCustomerId').value.trim(),
+                        customerName: document.getElementById('saleCustomerName').value.trim(),
+                        customerEmail: document.getElementById('saleCustomerEmail').value.trim(),
+                        product,
+                        amount,
+                        paymentMethod: document.getElementById('salePaymentMethod').value,
+                        notes: document.getElementById('saleNotes').value.trim(),
+                        status: document.getElementById('saleStatus').value,
+                        date: new Date().toISOString()
+                    })
+                });
+                const data = await response.json();
+                showMessage('salesMessage', data.message || '✅ Sale recorded successfully', response.ok);
+                if (response.ok) {
+                    clearSaleForm();
+                    loadSalesSummary();
+                    loadSalesTable(1);
+                    loadRevenueTrend();
+                    loadTopProducts();
+                }
+            } catch (error) {
+                showMessage('salesMessage', '❌ Error: ' + error.message, false);
+            }
+        }
+
+        function clearSaleForm() {
+            ['saleCustomerId', 'saleCustomerName', 'saleCustomerEmail',
+             'saleProduct', 'saleAmount', 'saleNotes'].forEach(id => {
+                document.getElementById(id).value = '';
+            });
+            document.getElementById('salePaymentMethod').value = '';
+            document.getElementById('saleStatus').value = 'completed';
+        }
+
+        async function deleteSale(saleId) {
+            if (!confirm('Are you sure you want to delete this sale? This cannot be undone.')) return;
+            try {
+                const response = await fetch(`/api/sales/delete/${saleId}`, { method: 'DELETE' });
+                if (response.ok) {
+                    showMessage('salesMessage', '✅ Sale deleted', true);
+                    loadSalesSummary();
+                    loadSalesTable();
+                    loadRevenueTrend();
+                    loadTopProducts();
+                } else {
+                    showMessage('salesMessage', '❌ Error deleting sale', false);
+                }
+            } catch (error) {
+                showMessage('salesMessage', '❌ Error: ' + error.message, false);
+            }
+        }
+
+        async function viewSaleDetails(saleId) {
+            try {
+                const response = await fetch(`/api/sales/detail/${saleId}`);
+                if (!response.ok) {
+                    showMessage('salesMessage', '❌ Sale not found', false);
+                    return;
+                }
+                const sale = await response.json();
+
+                currentModalSaleId = sale.saleId;
+                document.getElementById('modalSaleId').textContent = sale.saleId || '—';
+                document.getElementById('modalSaleDate').textContent = sale.date ? new Date(sale.date).toLocaleString() : '—';
+                document.getElementById('modalCustomerName').textContent = sale.customerName || '—';
+                document.getElementById('modalCustomerEmail').textContent = sale.customerEmail || '—';
+                document.getElementById('modalCustomerId').textContent = sale.customerId || '—';
+                document.getElementById('modalProduct').textContent = sale.product || '—';
+                document.getElementById('modalAmount').textContent = `$${parseFloat(sale.amount || 0).toFixed(2)}`;
+                document.getElementById('modalPaymentMethod').textContent = sale.paymentMethod || '—';
+                document.getElementById('modalStatus').innerHTML = statusBadge(sale.status);
+                document.getElementById('modalRecordedBy').textContent = sale.recordedBy || '—';
+                document.getElementById('modalNotes').textContent = sale.notes || 'No notes';
+                document.getElementById('modalStatusSelect').value = sale.status || 'completed';
+
+                document.getElementById('saleDetailModal').classList.add('open');
+            } catch (error) {
+                showMessage('salesMessage', '❌ Error loading sale details', false);
+            }
+        }
+
+        async function updateSaleStatus() {
+            if (!currentModalSaleId) return;
+            const status = document.getElementById('modalStatusSelect').value;
+            try {
+                const response = await fetch(`/api/sales/update/${currentModalSaleId}`, {
+                    method: 'PATCH',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ status })
+                });
+                if (response.ok) {
+                    document.getElementById('modalStatus').innerHTML = statusBadge(status);
+                    loadSalesTable();
+                    loadSalesSummary();
+                    showMessage('salesMessage', '✅ Sale status updated', true);
+                } else {
+                    showMessage('salesMessage', '❌ Failed to update status', false);
+                }
+            } catch (error) {
+                showMessage('salesMessage', '❌ Error: ' + error.message, false);
+            }
+        }
+
+        async function deleteSaleFromModal() {
+            if (!currentModalSaleId) return;
+            if (!confirm('Are you sure you want to delete this sale?')) return;
+            await deleteSale(currentModalSaleId);
+            closeModal();
+        }
+
+        function closeModal() {
+            document.getElementById('saleDetailModal').classList.remove('open');
+            currentModalSaleId = null;
+        }
+
+        function exportSalesCSV() {
+            window.location.href = '/api/sales/export';
+        }
+
+        // ==================== UTILITIES ====================
+        function escapeHtml(str) {
+            if (!str) return '';
+            return String(str)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#039;');
+        }
+
+        function showMessage(elementId, message, isSuccess) {
+            const element = document.getElementById(elementId);
+            element.textContent = message;
+            element.style.display = 'block';
+            element.className = `message ${isSuccess ? 'success' : 'error'}`;
+            setTimeout(() => { element.style.display = 'none'; }, 5000);
+        }
+
+        function updateTimestamp() {
+            document.getElementById('timestamp').textContent = new Date().toLocaleString();
+        }
+    </script>
+</body>
+</html>
