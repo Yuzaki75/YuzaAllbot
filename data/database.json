@@ -1,6 +1,5 @@
 {
   "userStats": {},
-  "userBalances": {},
   "badges": {},
   "userProfiles": {},
   "guildSettings": {},
@@ -66,5 +65,7 @@
   "appeals": {},
   "appealId": 0,
   "joinLogs": [],
-  "logs": []
+  "logs": [],
+  "paidRoles": {},
+  "sales": []
 }
