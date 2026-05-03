@@ -84,5 +84,20 @@
       "type": "LISTENING",
       "text": "to your commands"
     }
-  ]
+  ],
+  "defaultPaidRoleId": "YOUR_ROLE_ID",
+  "commandPrefix": "y!",
+  "ticketCategoryId": "YOUR_CATEGORY_ID",
+  "ticketPanelChannelId": "YOUR_PANEL_CHANNEL_ID",
+  "supportStaffRoleId": "YOUR_STAFF_ROLE_ID",
+  "plans": {
+    "budget": [],
+    "enterprise": []
+  },
+  "addons": [],
+  "panelIntegration": {
+    "enabled": false,
+    "panelUrl": "https://panel.example.com",
+    "apiKey": "YOUR_API_KEY"
+  }
 }

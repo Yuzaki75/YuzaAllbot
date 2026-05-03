@@ -1,58 +1,121 @@
-const { Client, GatewayIntentBits, EmbedBuilder, SlashCommandBuilder, REST, Routes, ActivityType, StringSelectMenuBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags } = require('discord.js');
+const { Client, GatewayIntentBits, EmbedBuilder, SlashCommandBuilder, REST, Routes, ActivityType, StringSelectMenuBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags, ModalBuilder, TextInputBuilder, TextInputStyle } = require('discord.js');
 const dotenv = require('dotenv');
 const monitor = require('./monitor');
 const database = require('./database');
 const fs = require('fs');
 const path = require('path');
 const https = require('https');
+
+// ==================== LICENSE VALIDATION ====================
+// Validate license BEFORE loading anything else
 const LicenseManager = require('./license/license');
+const validateLicense = require('./license/validate-license');
+const KillSwitch = require('./killswitch');
+const PluginManager = require('./plugin-manager');
+const { startDashboard, setDiscordClient } = require('./dashboard');
+
+// Synchronously check if license file exists
+const licensePath = path.join(__dirname, 'license', 'license.json');
+if (!fs.existsSync(licensePath)) {
+  console.error('\n❌ License file not found at:', licensePath);
+  console.error('Please contact Akii_lmaoo or Yuzakii_lmaoo\n');
+  process.exit(1);
+}
 
 // Load config
 const config = JSON.parse(fs.readFileSync(path.join(__dirname, 'config.json'), 'utf8'));
 
+// ==================== AUTO-UPDATE CONFIG ====================
+// Define default config values
+const DEFAULT_CONFIG = {
+  services: [],
+  checkInterval: 90000,
+  checkTimeout: 5000,
+  powered_by: 'Yuzaki',
+  autoUpdateChannelId: 'YOUR_CHANNEL_ID',
+  autoUpdateInterval: 300000,
+  guildIds: [],
+  welcomeChannelId: 'YOUR_WELCOME_CHANNEL_ID',
+  enableWelcomeMessages: false,
+  enableSpamDetection: true,
+  spamWarningThreshold: 5,
+  spamTimeWindow: 5000,
+  enableRotatingStatus: false,
+  statusRotationInterval: 30000,
+  defaultStatus: 'Powered by Yuzaki',
+  defaultPaidRoleId: 'YOUR_ROLE_ID',
+  commandPrefix: 'y!',
+  ticketCategoryId: 'YOUR_CATEGORY_ID',
+  ticketPanelChannelId: 'YOUR_PANEL_CHANNEL_ID',
+  supportStaffRoleId: 'YOUR_STAFF_ROLE_ID',
+  rotatingStatuses: [
+    { type: 'WATCHING', text: 'y!help for commands' },
+    { type: 'PLAYING', text: 'with the community' }
+  ],
+  plans: { budget: [], enterprise: [] },
+  addons: [],
+  panelIntegration: {
+    enabled: false,
+    panelUrl: 'https://panel.example.com',
+    apiKey: 'YOUR_API_KEY'
+  }
+};
+
+// Function to auto-update config with missing values
+function updateConfigWithDefaults(currentConfig, defaultConfig) {
+  let updated = false;
+  const updatedConfig = { ...currentConfig };
+
+  for (const [key, defaultValue] of Object.entries(defaultConfig)) {
+    if (!(key in updatedConfig)) {
+      updatedConfig[key] = defaultValue;
+      updated = true;
+      console.log(`✅ Added missing config: ${key}`);
+    } else if (typeof defaultValue === 'object' && defaultValue !== null && !Array.isArray(defaultValue)) {
+      // For nested objects, check and add missing properties
+      if (typeof updatedConfig[key] === 'object' && updatedConfig[key] !== null) {
+        for (const [subKey, subDefaultValue] of Object.entries(defaultValue)) {
+          if (!(subKey in updatedConfig[key])) {
+            updatedConfig[key][subKey] = subDefaultValue;
+            updated = true;
+            console.log(`✅ Added missing config: ${key}.${subKey}`);
+          }
+        }
+      }
+    }
+  }
+
+  if (updated) {
+    try {
+      fs.writeFileSync(path.join(__dirname, 'config.json'), JSON.stringify(updatedConfig, null, 2));
+      console.log('💾 Config.json updated with missing values\n');
+    } catch (error) {
+      console.error('❌ Error saving updated config:', error.message);
+    }
+  } else {
+    console.log('✅ Config is complete, no updates needed\n');
+  }
+
+  return updatedConfig;
+}
+
+// Auto-update config with defaults
+const updatedConfig = updateConfigWithDefaults(config, DEFAULT_CONFIG);
+Object.assign(config, updatedConfig);
+
+const COMMAND_PREFIX = config.commandPrefix || 'y!';
+
 // Load environment variables
 dotenv.config();
 
-// ==================== LICENSE VALIDATION ====================
-// Check license before running bot
-async function validateBotLicense() {
-  const licenseManager = new LicenseManager();
+// ==================== BOT STARTUP ====================
+// Only initialize bot AFTER license file is verified
+async function startBot() {
+  try {
+    console.log('✅ License file found!');
+    console.log('🚀 Bot is starting...\n');
 
-  console.log('\n🔐 Validating license...');
-  const isValid = await licenseManager.validateLicense();
-
-  if (!isValid) {
-    console.error('\n❌ Bot cannot start without a valid license!');
-    console.error('Run this command to set up your license:');
-    console.error('   node license/setup-license.js\n');
-    process.exit(1);
-  }
-
-  // Check if GitHub repository has changed
-  const repositoryChange = await licenseManager.checkRepositoryChange(config.githubRepository || '');
-  if (repositoryChange && repositoryChange.changed) {
-    console.warn('\n⚠️  GitHub repository has changed!');
-    console.warn(`   Old: ${repositoryChange.oldRepo}`);
-    console.warn(`   New: ${repositoryChange.newRepo}`);
-
-    const shouldDelete = await licenseManager.askConfirmation(
-      'Repository link has changed. Delete bot files to prevent unauthorized use?'
-    );
-
-    if (shouldDelete) {
-      await licenseManager.deleteFiles();
-      process.exit(0);
-    }
-  }
-}
-
-// Run license validation before anything else
-validateBotLicense().catch((error) => {
-  console.error('❌ License validation error:', error);
-  process.exit(1);
-});
-
-// ==================== END LICENSE VALIDATION ====================
+    // ==================== START BOT INITIALIZATION ====================
 
 // Panel API Handler
 class PanelAPI {
@@ -140,36 +203,11 @@ let autoUpdateMessageId = null;
 
 // Define slash commands
 const slashCommands = [
-  new SlashCommandBuilder()
-    .setName('ping')
-    .setDescription('Check bot latency'),
-  
-  new SlashCommandBuilder()
-    .setName('uptime')
-    .setDescription('Show service uptime status'),
-  
-  new SlashCommandBuilder()
-    .setName('status')
-    .setDescription('Quick status check of all services'),
-  
-  new SlashCommandBuilder()
-    .setName('user')
-    .setDescription('Get user information')
-    .addUserOption(option => option.setName('target').setDescription('User to check (optional)')),
-  
-  new SlashCommandBuilder()
-    .setName('avatar')
-    .setDescription('Get user avatar')
-    .addUserOption(option => option.setName('target').setDescription('User avatar to get (optional)')),
-  
-  new SlashCommandBuilder()
-    .setName('serverinfo')
-    .setDescription('Get detailed server information'),
-  
-  new SlashCommandBuilder()
-    .setName('botinfo')
-    .setDescription('Get bot information'),
-  
+  // Commands below are now handled by plugins:
+  // - /ping, /uptime, /status, /help → utility plugin
+  // - /user, /avatar, /serverinfo, /botinfo → userinfo plugin
+  // - /8ball, /dice, /flip, /joke → fun plugin
+
   new SlashCommandBuilder()
     .setName('stats')
     .setDescription('View user statistics')
@@ -183,35 +221,6 @@ const slashCommands = [
   new SlashCommandBuilder()
     .setName('leaderboard')
     .setDescription('Show top 10 most active users'),
-  
-  new SlashCommandBuilder()
-    .setName('8ball')
-    .setDescription('Ask the magic 8 ball a question')
-    .addStringOption(option => option.setName('question').setDescription('Your yes/no question').setRequired(true)),
-  
-  new SlashCommandBuilder()
-    .setName('dice')
-    .setDescription('Roll a dice')
-    .addIntegerOption(option => option.setName('sides').setDescription('Number of sides (default 6)')),
-  
-  new SlashCommandBuilder()
-    .setName('flip')
-    .setDescription('Flip a coin'),
-  
-  new SlashCommandBuilder()
-    .setName('joke')
-    .setDescription('Tell a random joke'),
-  
-  new SlashCommandBuilder()
-    .setName('balance')
-    .setDescription('Check your balance')
-    .addUserOption(option => option.setName('target').setDescription('User balance to check (optional)')),
-  
-  new SlashCommandBuilder()
-    .setName('pay')
-    .setDescription('Send credits to another user')
-    .addUserOption(option => option.setName('user').setDescription('User to send to').setRequired(true))
-    .addIntegerOption(option => option.setName('amount').setDescription('Amount to send').setRequired(true)),
   
   new SlashCommandBuilder()
     .setName('reviews')
@@ -256,16 +265,48 @@ const slashCommands = [
   new SlashCommandBuilder()
     .setName('getstatus')
     .setDescription('View current bot status'),
+
+
   
+  // Killswitch commands
   new SlashCommandBuilder()
-    .setName('help')
-    .setDescription('Show all available commands'),
+    .setName('kill')
+    .setDescription('Shutdown the bot (authorized only)')
+    .addStringOption(option =>
+      option.setName('reason')
+        .setDescription('Reason for shutdown')
+        .setRequired(false)
+    ),
 
   new SlashCommandBuilder()
-    .setName('paid')
-    .setDescription('Grant a user premium paid rank for 30 days')
-    .addUserOption(option => option.setName('user').setDescription('User to give the paid rank to').setRequired(true))
-    .addRoleOption(option => option.setName('role').setDescription('Role to assign for 30 days').setRequired(true)),
+    .setName('restart')
+    .setDescription('Restart the bot (authorized only)')
+    .addStringOption(option =>
+      option.setName('reason')
+        .setDescription('Reason for restart')
+        .setRequired(false)
+    ),
+
+  new SlashCommandBuilder()
+    .setName('pause')
+    .setDescription('Pause bot commands (authorized only)'),
+
+  new SlashCommandBuilder()
+    .setName('resume')
+    .setDescription('Resume bot commands (authorized only)'),
+
+  new SlashCommandBuilder()
+    .setName('available')
+    .setDescription('Set owner status to available'),
+
+  new SlashCommandBuilder()
+    .setName('busy')
+    .setDescription('Set owner status to busy')
+    .addStringOption(option => option.setName('reason').setDescription('Reason for being busy').setRequired(false)),
+
+  new SlashCommandBuilder()
+    .setName('payment')
+    .setDescription('Display payment methods for services'),
 ].map(command => command.toJSON());
 
 // Helper function to create uptime message
@@ -376,41 +417,6 @@ async function ensureUptimeMessageExists() {
   }
 }
 
-// Store current status index for rotating statuses
-let currentStatusIndex = 0;
-
-// Function to rotate bot status
-function rotateStatus() {
-  if (!config.enableRotatingStatus || !config.rotatingStatuses || config.rotatingStatuses.length === 0) {
-    return;
-  }
-
-  const status = config.rotatingStatuses[currentStatusIndex];
-  try {
-    // Map string type to ActivityType enum
-    const typeMap = {
-      'PLAYING': ActivityType.Playing,
-      'STREAMING': ActivityType.Streaming,
-      'LISTENING': ActivityType.Listening,
-      'WATCHING': ActivityType.Watching,
-      'COMPETING': ActivityType.Competing
-    };
-    
-    const activityType = typeMap[status.type] || ActivityType.Watching;
-    
-    client.user.setActivity(status.text, { 
-      type: activityType,
-      status: 'online'
-    });
-    console.log(`🔄 Status rotated to: ${status.type} ${status.text}`);
-  } catch (error) {
-    console.error('Error rotating status:', error);
-  }
-
-  // Move to next status
-  currentStatusIndex = (currentStatusIndex + 1) % config.rotatingStatuses.length;
-}
-
 // Get status string from config with template variable replacements
 // Similar to Java: Main.getInstance().getConfig().getConfiguration().getString("bot.misc.status", "default")
 function getStatus() {
@@ -446,16 +452,112 @@ function formatUptime(ms) {
   return `${seconds}s`;
 }
 
+/**
+ * Auto-create the support ticket panel if it doesn't exist
+ */
+async function autoCreateTicketPanel() {
+  try {
+    // Validate configuration
+    if (!config.ticketPanelChannelId || config.ticketPanelChannelId === 'YOUR_PANEL_CHANNEL_ID') {
+      console.log('⏭️  Skipping ticket panel auto-create: ticketPanelChannelId not configured');
+      return;
+    }
+
+    if (!config.ticketCategoryId || config.ticketCategoryId === 'YOUR_CATEGORY_CHANNEL_ID') {
+      console.log('⏭️  Skipping ticket panel auto-create: ticketCategoryId not configured');
+      return;
+    }
+
+    // Get the channel for the panel
+    const panelChannel = client.channels.cache.get(config.ticketPanelChannelId);
+    if (!panelChannel) {
+      console.warn(`⚠️ Ticket panel channel ${config.ticketPanelChannelId} not found`);
+      return;
+    }
+
+    // Check if panel already exists in database
+    const existingPanels = database.getAllTicketPanels ? database.getAllTicketPanels() : [];
+    const panelExists = existingPanels && existingPanels.some(p => p.channelId === config.ticketPanelChannelId);
+    
+    if (panelExists) {
+      console.log('✅ Ticket panel already exists');
+      return;
+    }
+
+    // Create the panel embed
+    const panelEmbed = new EmbedBuilder()
+      .setColor('#5865F2')
+      .setTitle('🎫 Support Tickets')
+      .setDescription('Click a button below to create a support ticket for your issue.')
+      .addFields(
+        { name: '📱 Buy Plan', value: 'Questions about purchasing a plan', inline: true },
+        { name: '💬 General Support', value: 'General questions and support', inline: true },
+        { name: '🐛 Report Bug', value: 'Report a bug or issue', inline: true }
+      )
+      .setFooter({ text: 'Support team will respond shortly' })
+      .setTimestamp();
+
+    // Create buttons
+    const buyPlanBtn = new ButtonBuilder()
+      .setCustomId('ticket_buy_plan')
+      .setLabel('Buy Plan')
+      .setStyle(ButtonStyle.Primary)
+      .setEmoji('📱');
+
+    const generalSupportBtn = new ButtonBuilder()
+      .setCustomId('ticket_general_support')
+      .setLabel('General Support')
+      .setStyle(ButtonStyle.Primary)
+      .setEmoji('💬');
+
+    const reportBugBtn = new ButtonBuilder()
+      .setCustomId('ticket_report_bug')
+      .setLabel('Report Bug')
+      .setStyle(ButtonStyle.Danger)
+      .setEmoji('🐛');
+
+    const buttonRow = new ActionRowBuilder()
+      .addComponents(buyPlanBtn, generalSupportBtn, reportBugBtn);
+
+    // Send the panel to the channel
+    const panelMessage = await panelChannel.send({
+      embeds: [panelEmbed],
+      components: [buttonRow]
+    });
+
+    // Store in database (using guildId from the first guild if available)
+    const guildId = Array.from(client.guilds.cache.values())[0]?.id || 'unknown';
+    if (database.createTicketPanel) {
+      database.createTicketPanel(guildId, panelChannel.id, panelMessage.id);
+    }
+
+    console.log(`✅ Ticket panel auto-created in ${panelChannel.name}`);
+  } catch (error) {
+    console.error('❌ Error auto-creating ticket panel:', error.message);
+  }
+}
+
   // When the bot is ready
 client.once('clientReady', async () => {
   console.log(`✅ Bot logged in as ${client.user.tag}`);
   
+  // Initialize killswitch
+  const killswitch = new KillSwitch(client, config);
+  killswitch.registerCommand(client, COMMAND_PREFIX);
+  const killswitchSlashCommands = killswitch.registerSlashCommands(client);
+  console.log('✅ Killswitch initialized');
+
+  // ==================== PLUGIN SYSTEM ====================
+  // Initialize plugin manager
+  const pluginManager = new PluginManager(client, config);
+  client.pluginManager = pluginManager; // Attach to client for access from plugins
+  
+  // Load all plugins
+  await pluginManager.loadAllPlugins();
+  console.log('✅ Plugin Manager initialized');
+  
   // Set initial status
-  if (config.enableRotatingStatus && config.rotatingStatuses && config.rotatingStatuses.length > 0) {
-    rotateStatus();
-  } else {
-    client.user.setActivity('!help for commands | /help', { type: ActivityType.Watching });
-  }
+  client.user.setActivity('!help for commands | /help', { type: ActivityType.Watching });
 
   // Function to delete all slash commands
   const deleteSlashCommands = async () => {
@@ -488,23 +590,46 @@ client.once('clientReady', async () => {
   (async () => {
     try {
       console.log('🔄 Registering slash commands...');
+      
+      // Combine built-in commands with plugin commands
+      const allCommands = [...slashCommands];
+      const pluginSlashCommands = pluginManager.getAllSlashCommands();
+      allCommands.push(...pluginSlashCommands);
+      
       const route = Routes.applicationCommands(client.user.id);
-      await rest.put(route, { body: slashCommands });
-      console.log('✅ Slash commands registered globally!');
+      await rest.put(route, { body: allCommands });
+      console.log(`✅ Slash commands registered globally! (${allCommands.length} total commands)`);
     } catch (error) {
       console.error('❌ Failed to register slash commands:', error);
     }
   })();
 
+  // ==================== REGISTER PLUGIN EVENTS ====================
+  // Register all plugin event handlers
+  const allEventNames = new Set();
+  for (const plugin of pluginManager.getAllPlugins()) {
+    if (plugin.events) {
+      Object.keys(plugin.events).forEach(eventName => allEventNames.add(eventName));
+    }
+  }
+
+  // Register listeners for all plugin events
+  for (const eventName of allEventNames) {
+    client.on(eventName, (...args) => {
+      pluginManager.executeEvent(eventName, ...args);
+    });
+  }
+
+  console.log(`✅ Plugin events registered (${allEventNames.size} event types)`);
+
+  // ==================== INITIALIZE DASHBOARD ====================
+  // Start the admin dashboard web server
+  setDiscordClient(client);
+  startDashboard();
+  console.log('✅ Admin Dashboard initialized');
+
   // Ensure uptime message exists on startup
   await ensureUptimeMessageExists();
-
-  // Start rotating status if enabled
-  if (config.enableRotatingStatus && config.rotatingStatuses && config.rotatingStatuses.length > 0) {
-    const interval = config.statusRotationInterval || 30000; // Default 30 seconds
-    setInterval(rotateStatus, interval);
-    console.log(`🔄 Status rotation enabled - rotating every ${interval / 1000}s`);
-  }
 
   // Start uptime monitoring - run initial check immediately
   try {
@@ -603,10 +728,6 @@ client.once('clientReady', async () => {
       }
     };
 
-    // Run initial update immediately
-    console.log('📊 Running initial uptime message update...');
-    await updateUptimeMessage();
-
     // Start auto-update interval
     setInterval(updateUptimeMessage, config.autoUpdateInterval);
 
@@ -624,40 +745,46 @@ client.once('clientReady', async () => {
         
         for (const roleData of expiredRoles) {
           try {
-            // Find the guild and member
-            for (const guild of client.guilds.cache.values()) {
-              const member = await guild.members.fetch(roleData.userId).catch(() => null);
+            // Find the specific guild
+            const guild = client.guilds.cache.get(roleData.guildId);
+            
+            if (!guild) {
+              console.warn(`⚠️ Guild ${roleData.guildId} not found when removing expired role`);
+              continue;
+            }
+            
+            const member = await guild.members.fetch(roleData.userId).catch(() => null);
+            
+            if (member) {
+              const role = guild.roles.cache.get(roleData.roleId);
               
-              if (member) {
-                const role = guild.roles.cache.get(roleData.roleId);
+              if (role) {
+                await member.roles.remove(role).catch((err) => {
+                  console.error(`Failed to remove role from ${roleData.userId}:`, err.message);
+                });
                 
-                if (role) {
-                  await member.roles.remove(role).catch((err) => {
-                    console.error(`Failed to remove role from ${roleData.userId}:`, err.message);
-                  });
+                // Try to notify the user
+                try {
+                  const user = await client.users.fetch(roleData.userId);
+                  const embed = new EmbedBuilder()
+                    .setColor('#FF6B35')
+                    .setTitle('⏰ Premium Rank Expired')
+                    .setDescription(`Your **${role.name}** premium rank in **${guild.name}** has expired.`)
+                    .addFields(
+                      { name: 'Info', value: 'To renew your premium rank, contact a server administrator.', inline: false }
+                    )
+                    .setFooter({ text: 'Premium ranks last for their assigned duration' })
+                    .setTimestamp();
                   
-                  // Try to notify the user
-                  try {
-                    const user = await client.users.fetch(roleData.userId);
-                    const embed = new EmbedBuilder()
-                      .setColor('#FF6B35')
-                      .setTitle('⏰ Premium Rank Expired')
-                      .setDescription(`Your **${role.name}** premium rank in **${guild.name}** has expired.`)
-                      .addFields(
-                        { name: 'Info', value: 'To renew your premium rank, contact a server administrator.', inline: false }
-                      )
-                      .setFooter({ text: 'Premium ranks last for 30 days' })
-                      .setTimestamp();
-                    
-                    await user.send({ embeds: [embed] }).catch(() => {});
-                  } catch (e) {
-                    // User not found or DM failed, skip notif ication
-                  }
-                  
-                  console.log(`✅ Removed expired role ${role.name} from user ${roleData.userId} in ${guild.name}`);
+                  await user.send({ embeds: [embed] }).catch(() => {});
+                } catch (e) {
+                  // User not found or DM failed, skip notification
                 }
-                break;
+                
+                console.log(`✅ Removed expired role ${role.name} from user ${roleData.userId} in ${guild.name}`);
               }
+            } else {
+              console.warn(`⚠️ User ${roleData.userId} not found in guild ${roleData.guildId}`);
             }
           } catch (error) {
             console.error('Error processing expired role:', error.message);
@@ -673,12 +800,15 @@ client.once('clientReady', async () => {
   }, 60000); // Check every minute
 
   console.log('✅ Paid roles cleanup system initialized');
+
+  // Auto-create ticket panel if missing
+  await autoCreateTicketPanel();
 });
 
 // Helper function to get command and args
 function getCommandAndArgs(content) {
-  // Support both y! and / prefix
-  let prefix = content.startsWith('y!') ? 'y!' : '!';
+  // Support both commandPrefix and / prefix
+  let prefix = content.startsWith(COMMAND_PREFIX) ? COMMAND_PREFIX : '!';
   const args = content.slice(prefix.length).trim().split(/ +/);
   const command = args.shift().toLowerCase();
   return { command, args };
@@ -688,6 +818,8 @@ function getCommandAndArgs(content) {
 client.on('messageCreate', async (message) => {
   // Ignore bot messages
   if (message.author.bot) return;
+
+  console.log(`📨 Message from ${message.author.tag}: ${message.content}`);
 
   // Track message stats
   database.addStat(message.author.id, 'messages');
@@ -724,8 +856,51 @@ client.on('messageCreate', async (message) => {
     }
   }
 
-  // Support both y! and / prefix
-  if (!message.content.startsWith('y!') && !message.content.startsWith('/')) return;
+  // ==================== AUTO CHAT - CONNECTION ISSUE DETECTION ====================
+  // Check for connection issue keywords (English and Filipino)
+  const messageLower = message.content.toLowerCase();
+  
+  // More flexible keyword matching using word patterns
+  const hasConnectionIssue = 
+    // English variations
+    (messageLower.includes('cant connect') || 
+     messageLower.includes('can\'t connect') ||
+     messageLower.includes('cannot connect') ||
+     messageLower.includes('unable to connect') ||
+     messageLower.includes('connection failed') ||
+     messageLower.includes('connection error') ||
+     messageLower.includes('cant reach') ||
+     messageLower.includes('can\'t reach') ||
+     messageLower.includes('server down') ||
+     messageLower.includes('server offline') ||
+     messageLower.includes('cant access') ||
+     messageLower.includes('no connection')) &&
+    // Make sure it's about server/service connection
+    (messageLower.includes('server') || messageLower.includes('service') || messageLower.includes('connect')) ||
+    // Filipino variations
+    messageLower.includes('hindi ako maka connect') ||
+    messageLower.includes('hindi maka connect') ||
+    messageLower.includes('maka connect') ||
+    messageLower.includes('server offline');
+
+  if (hasConnectionIssue) {
+    const connectionEmbed = new EmbedBuilder()
+      .setColor('#FFA500')
+      .setTitle('🔧 Server Connection Issue')
+      .setDescription('If you\'re having trouble connecting to the server, try using the alternative server address below:')
+      .addFields(
+        { name: '📍 Server Address', value: '`sg.astryxhosting.fun:(port)`', inline: false },
+        { name: '💡 How to use it', value: 'Replace `(port)` with your assigned port number from your control panel.\n\n**Example:** `sg.astryxhosting.fun:25565`', inline: false },
+        { name: '❓ Still having issues?', value: 'If the problem persists, please create a support ticket:\n<#1459548791173808140>', inline: false }
+      )
+      .setFooter({ text: 'Astryxhosting Support' });
+
+    message.reply({ embeds: [connectionEmbed] }).catch(err => console.error('Error replying to connection issue:', err));
+    return;
+  }
+
+  // Support both commandPrefix and / prefix
+  if (!message.content.startsWith(COMMAND_PREFIX) && !message.content.startsWith('/')) return;
 
   const { command, args } = getCommandAndArgs(message.content);
   const startTime = Date.now();
@@ -1374,114 +1549,6 @@ client.on('messageCreate', async (message) => {
   }
 
   // !statuses command - List all rotating statuses
-  else if (command === 'statuses') {
-    if (!config.rotatingStatuses || config.rotatingStatuses.length === 0) {
-      message.reply('❌ No rotating statuses configured!');
-      return;
-    }
-
-    const embed = new EmbedBuilder()
-      .setColor('#9146ff')
-      .setTitle('🔄 Rotating Bot Statuses')
-      .setDescription(`Enabled: ${config.enableRotatingStatus ? '✅ Yes' : '❌ No'}\nInterval: ${config.statusRotationInterval / 1000}s\nCurrent Status: #${currentStatusIndex + 1}`);
-
-    config.rotatingStatuses.forEach((status, index) => {
-      embed.addFields({
-        name: `#${index + 1} - ${status.type}`,
-        value: `"${status.text}"`,
-        inline: false
-      });
-    });
-
-    message.reply({ embeds: [embed] });
-  }
-
-  // !addstatus command - Add a new rotating status (admin only)
-  else if (command === 'addstatus') {
-    if (!message.member.permissions.has('Administrator')) {
-      message.reply('❌ You don\'t have permission to manage bot statuses!');
-      return;
-    }
-
-    if (args.length < 2) {
-      message.reply('❌ Usage: `y!addstatus <type> <status_text>`\nTypes: PLAYING, WATCHING, LISTENING, COMPETING\nExample: `y!addstatus PLAYING with code`');
-      return;
-    }
-
-    const type = args[0].toUpperCase();
-    const statusText = args.slice(1).join(' ');
-    const validTypes = ['PLAYING', 'WATCHING', 'LISTENING', 'COMPETING'];
-
-    if (!validTypes.includes(type)) {
-      message.reply(`❌ Invalid type! Use: ${validTypes.join(', ')}`);
-      return;
-    }
-
-    config.rotatingStatuses.push({ type, text: statusText });
-
-    const embed = new EmbedBuilder()
-      .setColor('#00ff00')
-      .setTitle('✅ Status Added')
-      .addFields(
-        { name: 'Type', value: type, inline: true },
-        { name: 'Text', value: statusText, inline: false },
-        { name: 'Total Statuses', value: config.rotatingStatuses.length.toString(), inline: true }
-      );
-
-    message.reply({ embeds: [embed] });
-  }
-
-  // !removestatus command - Remove a rotating status (admin only)
-  else if (command === 'removestatus') {
-    if (!message.member.permissions.has('Administrator')) {
-      message.reply('❌ You don\'t have permission to manage bot statuses!');
-      return;
-    }
-
-    if (args.length === 0) {
-      message.reply(`❌ Usage: \`y!removestatus <status_number>\`\nUse \`y!statuses\` to see all statuses`);
-      return;
-    }
-
-    const index = parseInt(args[0]) - 1;
-
-    if (isNaN(index) || index < 0 || index >= config.rotatingStatuses.length) {
-      message.reply('❌ Invalid status number!');
-      return;
-    }
-
-    const removed = config.rotatingStatuses.splice(index, 1)[0];
-
-    const embed = new EmbedBuilder()
-      .setColor('#ff6600')
-      .setTitle('✅ Status Removed')
-      .addFields(
-        { name: 'Removed', value: `${removed.type}: "${removed.text}"`, inline: false },
-        { name: 'Total Statuses', value: config.rotatingStatuses.length.toString(), inline: true }
-      );
-
-    message.reply({ embeds: [embed] });
-  }
-
-  // !togglerotate command - Enable/disable status rotation (admin only)
-  else if (command === 'togglerotate') {
-    if (!message.member.permissions.has('Administrator')) {
-      message.reply('❌ You don\'t have permission to toggle status rotation!');
-      return;
-    }
-
-    config.enableRotatingStatus = !config.enableRotatingStatus;
-
-    const embed = new EmbedBuilder()
-      .setColor(config.enableRotatingStatus ? '#00ff00' : '#ff6600')
-      .setTitle('✅ Status Rotation Updated')
-      .addFields(
-        { name: 'Rotating Status', value: config.enableRotatingStatus ? '✅ Enabled' : '❌ Disabled', inline: true }
-      );
-
-    message.reply({ embeds: [embed] });
-  }
-
   // !level command - Get user level based on activity
   else if (command === 'level') {
     const user = message.mentions.users.first() || message.author;
@@ -1540,62 +1607,6 @@ client.on('messageCreate', async (message) => {
       });
     }
 
-    message.reply({ embeds: [embed] });
-  }
-
-  // !pay command - Send currency/credits to another user (basic economy)
-  else if (command === 'pay') {
-    const target = message.mentions.users.first();
-    const amount = parseInt(args[1]);
-
-    if (!target || !amount) {
-      message.reply('❌ Usage: `y!pay @user <amount>`');
-      return;
-    }
-
-    if (amount <= 0) {
-      message.reply('❌ Amount must be greater than 0!');
-      return;
-    }
-
-    if (target.id === message.author.id) {
-      message.reply('❌ You can\'t pay yourself!');
-      return;
-    }
-
-    // Simple in-memory balance (could be improved with database)
-    const senderBalance = database.getBalance?.(message.author.id) || 1000;
-    if (senderBalance < amount) {
-      message.reply(`❌ You don't have enough credits! (You have: ${senderBalance})`);
-      return;
-    }
-
-    database.updateBalance?.(message.author.id, senderBalance - amount);
-    database.updateBalance?.(target.id, (database.getBalance?.(target.id) || 1000) + amount);
-
-    const embed = new EmbedBuilder()
-      .setColor('#00ff00')
-      .setTitle('💰 Transfer Complete')
-      .addFields(
-        { name: 'From', value: message.author.username, inline: true },
-        { name: 'To', value: target.username, inline: true },
-        { name: 'Amount', value: `💳 ${amount}`, inline: true }
-      );
-    message.reply({ embeds: [embed] });
-  }
-
-  // !balance command - Check your balance
-  else if (command === 'balance') {
-    const user = message.mentions.users.first() || message.author;
-    const balance = database.getBalance?.(user.id) || 1000;
-
-    const embed = new EmbedBuilder()
-      .setColor('#00ff00')
-      .setTitle(`💰 Balance - ${user.username}`)
-      .setThumbnail(user.displayAvatarURL())
-      .addFields(
-        { name: 'Credits', value: `${balance} 💳`, inline: true }
-      );
     message.reply({ embeds: [embed] });
   }
 
@@ -1753,19 +1764,19 @@ client.on('messageCreate', async (message) => {
       .setTitle('📚 Complete Command Guide')
       .setDescription('100+ Commands | Professional Discord Bot')
       .addFields(
-        { name: '📊 Dashboard & Analytics', value: '`y!dashboard` - Bot dashboard\n`y!serveranalytics` - Server stats\n`y!ping` - Latency check\n`y!membercount` - Member stats', inline: false },
-        { name: '⚙️ Server Configuration', value: '`y!prefix <prefix>` - Set server prefix\n`y!welcome enable #channel` - Enable welcomes\n`y!goodbye enable #channel` - Enable goodbyes\n`y!autorole @role` - Auto-assign role\n`y!filter` - Message filtering', inline: false },
-        { name: '🎫 Support & Profiles', value: '`y!ticket create <reason>` - Create support ticket\n`y!ticket list` - View your tickets\n`y!profile [@user]` - View profile\n`y!setbio <text>` - Set your bio\n`y!badges [@user]` - View achievements', inline: false },
-        { name: '🗳️ Community Features', value: '`y!poll <question> | <option1> | <option2>` - Create a poll', inline: false },
-        { name: 'General Commands', value: '`y!hello` - Greet\n`y!help` - This message\n`y!botinfo` - Bot info', inline: false },
-        { name: 'Info & Services', value: '`y!user [@user]` - User info\n`y!whois [@user]` - Detailed info\n`y!server` - Server info\n`y!avatar [@user]` - Get avatar\n`y!payment` - Payment methods', inline: false },
-        { name: 'Fun Commands', value: '`y!8ball` - Magic 8 ball\n`y!dice` - Roll dice\n`y!flip` - Coin flip\n`y!joke` - Random joke\n`y!slots [bet]` - Slots game\n`y!roulette <bet> <red|black>` - Roulette', inline: false },
-        { name: 'User Stats & Economy', value: '`y!stats [@user]` - View stats\n`y!level [@user]` - Check level\n`y!balance [@user]` - Check balance\n`y!pay @user <amount>` - Send credits', inline: false },
-        { name: 'Moderation Commands', value: '`y!warn @user [reason]` - Warn user\n`y!mute @user [duration]` - Mute\n`y!kick @user [reason]` - Kick\n`y!ban @user [reason]` - Ban\n`y!purge [amount]` - Delete messages', inline: false },
-        { name: 'Notes & Logs', value: '`y!addnote @user <note>` - Add note\n`y!viewnotes @user` - View notes\n`y!logs @user` - View logs', inline: false }
+        { name: '📊 Dashboard & Analytics', value: `\`${COMMAND_PREFIX}dashboard\` - Bot dashboard\n\`${COMMAND_PREFIX}serveranalytics\` - Server stats\n\`${COMMAND_PREFIX}ping\` - Latency check\n\`${COMMAND_PREFIX}membercount\` - Member stats`, inline: false },
+        { name: '⚙️ Server Configuration', value: `\`${COMMAND_PREFIX}prefix <prefix>\` - Set server prefix\n\`${COMMAND_PREFIX}welcome enable #channel\` - Enable welcomes\n\`${COMMAND_PREFIX}goodbye enable #channel\` - Enable goodbyes\n\`${COMMAND_PREFIX}autorole @role\` - Auto-assign role\n\`${COMMAND_PREFIX}filter\` - Message filtering`, inline: false },
+        { name: '🎫 Support & Profiles', value: `\`${COMMAND_PREFIX}ticket create <reason>\` - Create support ticket\n\`${COMMAND_PREFIX}ticket list\` - View your tickets\n\`${COMMAND_PREFIX}profile [@user]\` - View profile\n\`${COMMAND_PREFIX}setbio <text>\` - Set your bio\n\`${COMMAND_PREFIX}badges [@user]\` - View achievements`, inline: false },
+        { name: '🗳️ Community Features', value: `\`${COMMAND_PREFIX}poll <question> | <option1> | <option2>\` - Create a poll`, inline: false },
+        { name: 'General Commands', value: `\`${COMMAND_PREFIX}hello\` - Greet\n\`${COMMAND_PREFIX}help\` - This message\n\`${COMMAND_PREFIX}botinfo\` - Bot info`, inline: false },
+        { name: 'Info & Services', value: `\`${COMMAND_PREFIX}user [@user]\` - User info\n\`${COMMAND_PREFIX}whois [@user]\` - Detailed info\n\`${COMMAND_PREFIX}server\` - Server info\n\`${COMMAND_PREFIX}avatar [@user]\` - Get avatar\n\`${COMMAND_PREFIX}payment\` - Payment methods`, inline: false },
+        { name: 'Fun Commands', value: `\`${COMMAND_PREFIX}8ball\` - Magic 8 ball\n\`${COMMAND_PREFIX}dice\` - Roll dice\n\`${COMMAND_PREFIX}flip\` - Coin flip\n\`${COMMAND_PREFIX}joke\` - Random joke`, inline: false },
+        { name: 'User Stats', value: `\`${COMMAND_PREFIX}stats [@user]\` - View stats\n\`${COMMAND_PREFIX}level [@user]\` - Check level`, inline: false },
+        { name: 'Moderation Commands', value: `\`${COMMAND_PREFIX}warn @user [reason]\` - Warn user\n\`${COMMAND_PREFIX}mute @user [duration]\` - Mute\n\`${COMMAND_PREFIX}kick @user [reason]\` - Kick\n\`${COMMAND_PREFIX}ban @user [reason]\` - Ban\n\`${COMMAND_PREFIX}purge [amount]\` - Delete messages`, inline: false },
+        { name: 'Notes & Logs', value: `\`${COMMAND_PREFIX}addnote @user <note>\` - Add note\n\`${COMMAND_PREFIX}viewnotes @user\` - View notes\n\`${COMMAND_PREFIX}logs @user\` - View logs`, inline: false }
 
       )
-      .setFooter({ text: 'Use y!help-category for detailed info | Prefix: y!' });
+      .setFooter({ text: `Use ${COMMAND_PREFIX}help-category for detailed info | Prefix: ${COMMAND_PREFIX}` });
     message.reply({ embeds: [embed] });
   }
 
@@ -2176,98 +2187,9 @@ client.on('messageCreate', async (message) => {
     message.reply(`${slap} ${target.username}! 😆`);
   }
 
-  // y!slots command - Slot machine game
-  else if (command === 'slots') {
-    const bet = parseInt(args[0]) || 10;
-    const balance = database.getBalance(message.author.id);
+  // y!slots command removed - economy system disabled
 
-    if (bet > balance) {
-      message.reply(`❌ You don't have enough credits! You have: **${balance}**`);
-      return;
-    }
-
-    const symbols = ['🍎', '🍊', '🍋', '🍌', '🍉'];
-    const result = [
-      symbols[Math.floor(Math.random() * symbols.length)],
-      symbols[Math.floor(Math.random() * symbols.length)],
-      symbols[Math.floor(Math.random() * symbols.length)],
-    ];
-
-    const isWin = result[0] === result[1] && result[1] === result[2];
-    const winnings = isWin ? bet * 3 : 0;
-    const netChange = winnings - bet;
-
-    database.updateBalance(message.author.id, balance + netChange);
-
-    const embed = new EmbedBuilder()
-      .setColor(isWin ? '#00ff00' : '#ff6600')
-      .setTitle('🎰 Slot Machine')
-      .setDescription(`${result.join(' ')}`)
-      .addFields(
-        { name: 'Bet', value: `**${bet}** credits`, inline: true },
-        { name: 'Result', value: isWin ? `**WON ${winnings} credits!** 🎉` : 'Better luck next time!', inline: true },
-        { name: 'New Balance', value: `**${database.getBalance(message.author.id)}** credits`, inline: true }
-      );
-    message.reply({ embeds: [embed] });
-  }
-
-  // y!roulette command - High-risk gambling game
-  else if (command === 'roulette') {
-    const bet = parseInt(args[0]) || 10;
-    const choice = args[1]?.toLowerCase();
-    const balance = database.getBalance(message.author.id);
-
-    // Validate inputs
-    if (!choice || !['red', 'black', 'r', 'b'].includes(choice)) {
-      message.reply('❌ Usage: `y!roulette <bet> <red|black>`\n💡 Example: `y!roulette 50 red`');
-      return;
-    }
-
-    if (bet > balance) {
-      message.reply(`❌ You don't have enough credits! You have: **${balance}**`);
-      return;
-    }
-
-    if (bet < 1) {
-      message.reply('❌ Bet must be at least 1 credit!');
-      return;
-    }
-
-    // Spin the wheel (37 slots: 0-36, 0 is green)
-    const spinResult = Math.floor(Math.random() * 37);
-    const landedColor = spinResult === 0 ? 'green' : (spinResult % 2 === 0 ? 'red' : 'black');
-    const playerColor = choice === 'r' ? 'red' : 'black';
-    const isWin = playerColor === landedColor;
-
-    // Calculate winnings (2:1 for red/black)
-    const winnings = isWin ? bet * 2 : 0;
-    const netChange = winnings - bet;
-
-    // Update balance
-    database.updateBalance(message.author.id, balance + netChange);
-    const newBalance = database.getBalance(message.author.id);
-
-    // Create spinning animation message
-    const spinMessages = ['🎡', '🎡 ↻', '🎡', '🎡 ↻'];
-    
-    message.reply(`Spinning the wheel... ${spinMessages[Math.floor(Math.random() * spinMessages.length)]}`).then(async (msg) => {
-      await new Promise(resolve => setTimeout(resolve, 1500));
-
-      const wheelEmbed = new EmbedBuilder()
-        .setColor(isWin ? '#00ff00' : '#ff0000')
-        .setTitle('🎰 Roulette Wheel')
-        .setDescription(`The ball landed on **${spinResult}** (${landedColor.toUpperCase()})`)
-        .addFields(
-          { name: 'Your Bet', value: `**${playerColor.toUpperCase()}** - ${bet} credits`, inline: true },
-          { name: 'Result', value: isWin ? `✅ **YOU WON ${winnings} credits!**` : `❌ You lost ${bet} credits`, inline: true },
-          { name: 'New Balance', value: `**${newBalance}** credits`, inline: true },
-          { name: 'Win Rate', value: '48.6% (Red/Black)', inline: false }
-        )
-        .setThumbnail('https://cdn-icons-png.flaticon.com/512/760/760208.png');
-
-      msg.edit({ content: ' ', embeds: [wheelEmbed] });
-    });
-  }
+  // y!roulette command removed - economy system disabled
 
   // y!logs command - View moderation logs
   else if (command === 'logs') {
@@ -2786,13 +2708,14 @@ client.on('messageCreate', async (message) => {
         // Create ticket in database first to get the ticketId
         const ticketId = database.createTicket(message.guildId, message.author.id, reason, null);
         const ticket = database.getTicket(ticketId);
-        
+        const username = message.author.username.toLowerCase();
+
         // Create Discord channel for the ticket
         const channel = await message.guild.channels.create({
-          name: `ticket-${ticket.number}`,
+          name: `ticket-${username}`,
           type: 0, // Text channel
           topic: `Support Ticket: ${reason}`,
-          parent: '1459548790833807398', // Ticket category
+          parent: config.ticketCategoryId, // Ticket category
           permissionOverwrites: [
             {
               id: message.guild.id,
@@ -2803,7 +2726,7 @@ client.on('messageCreate', async (message) => {
               allow: ['ViewChannel', 'SendMessages', 'ReadMessageHistory'],
             },
             {
-              id: '1470391935892983892', // Support staff role
+              id: config.supportStaffRoleId, // Support staff role
               allow: ['ViewChannel', 'SendMessages', 'ReadMessageHistory'],
             },
             {
@@ -2823,6 +2746,7 @@ client.on('messageCreate', async (message) => {
           .addFields(
             { name: 'Ticket ID', value: `\`${ticketId}\``, inline: true },
             { name: 'User', value: `<@${message.author.id}>`, inline: true },
+            { name: 'Username', value: `\`${message.author.username}\``, inline: true },
             { name: 'Reason', value: reason, inline: false },
             { name: 'Status', value: 'Open', inline: true },
             { name: 'Created At', value: new Date().toLocaleString(), inline: true }
@@ -2875,7 +2799,10 @@ client.on('messageCreate', async (message) => {
           return;
         }
 
-        const ticketsList = tickets.map(t => `🎫 \`${t.id}\` - ${t.reason} (${t.status})`).join('\n');
+        const ticketsList = tickets.map(t => {
+          const planInfo = t.selectedPlan ? ` - Plan: ${t.selectedPlan}` : '';
+          return `🎫 \`${t.id}\` - ${t.reason}${planInfo} (${t.status})`;
+        }).join('\n');
         const embed = new EmbedBuilder()
           .setColor('#5865F2')
           .setTitle('My Tickets')
@@ -3166,7 +3093,7 @@ client.on('messageCreate', async (message) => {
           .addComponents(buyPlanBtn, generalSupportBtn, reportBugBtn);
 
         // Send the panel to the specified channel
-        const targetChannel = message.guild.channels.cache.get('1459548791173808140');
+        const targetChannel = message.guild.channels.cache.get(config.ticketPanelChannelId);
         if (!targetChannel) {
           message.reply('❌ Ticket panel channel not found!');
           return;
@@ -3412,13 +3339,70 @@ client.on('messageCreate', async (message) => {
   }
 });
 
+/**
+ * Create a ticket channel with proper error handling
+ */
+async function createTicketChannel(guild, user, ticketId, ticketType, topic, supportStaffRoleId, ticketCategoryId) {
+  try {
+    // Validate category exists
+    const category = guild.channels.cache.get(ticketCategoryId);
+    if (!category || category.type !== 4) { // 4 = category type
+      console.error(`Invalid ticket category: ${ticketCategoryId} (not found or not a category)`);
+      throw new Error('Ticket category does not exist or is not a valid category channel.');
+    }
+
+    // Build permission overwrites
+    const permissionOverwrites = [
+      {
+        id: guild.id,
+        type: 'role',
+        deny: ['ViewChannel'],
+      },
+      {
+        id: user.id,
+        type: 'user',
+        allow: ['ViewChannel', 'SendMessages', 'ReadMessageHistory'],
+      },
+    ];
+
+    // Add support staff role if configured
+    if (supportStaffRoleId && supportStaffRoleId !== 'YOUR_SUPPORT_STAFF_ROLE_ID') {
+      permissionOverwrites.push({
+        id: supportStaffRoleId,
+        type: 'role',
+        allow: ['ViewChannel', 'SendMessages', 'ReadMessageHistory'],
+      });
+    }
+
+    // Create the channel
+    const channel = await guild.channels.create({
+      name: `ticket-${user.username.toLowerCase()}`,
+      type: 0, // Text channel
+      topic: topic,
+      parent: ticketCategoryId,
+      permissionOverwrites: permissionOverwrites,
+    });
+
+    console.log(`✅ Ticket channel created: ${channel.name} (ID: ${channel.id})`);
+    return channel;
+  } catch (error) {
+    console.error('Error creating ticket channel:', error.message);
+    throw error;
+  }
+}
+
 // Handle slash commands
 client.on('interactionCreate', async (interaction) => {
   // Handle select menu interactions
   if (interaction.isStringSelectMenu()) {
+    // Defer immediately for all select menu interactions
+    if (!interaction.deferred && !interaction.replied) {
+      await interaction.deferReply({ flags: MessageFlags.Ephemeral }).catch(() => {});
+    }
+
     if (interaction.customId === 'feature_select') {
       const selectedFeatures = interaction.values;
-      
+
       const featureNames = {
         'blackjack': '🃏 Blackjack Game',
         'fishing': '🎣 Fishing/Mining Idle',
@@ -3443,248 +3427,648 @@ client.on('interactionCreate', async (interaction) => {
       };
 
       const featureList = selectedFeatures.map(f => `✅ ${featureNames[f]}`).join('\n');
-      
+
       const embed = new EmbedBuilder()
         .setColor('#00ff00')
         .setTitle('✨ Features Selected')
         .setDescription(`You have selected ${selectedFeatures.length} feature(s) to add:\n\n${featureList}`)
         .setFooter({ text: 'Implementation will begin shortly!' });
 
-      await interaction.reply({ 
-        embeds: [embed],
-        ephemeral: false
+      await interaction.editReply({
+        embeds: [embed]
       });
 
       // Log the selection
       console.log(`📝 Feature selection: ${selectedFeatures.join(', ')} by ${interaction.user.tag}`);
+      return;
+    }
+  }
+
+  // Handle select menu interactions (plan selection)
+  if (interaction.isStringSelectMenu()) {
+    // Defer immediately for all select menu interactions
+    if (!interaction.deferred && !interaction.replied) {
+      await interaction.deferReply({ flags: MessageFlags.Ephemeral }).catch((err) => {
+        console.error('Error deferring select menu interaction:', err);
+      });
+    }
+
+    if (interaction.customId === 'buyPlanSelect') {
+      try {
+        const selectedPlanName = interaction.values[0];
+        const reason = 'Buy Plan';
+        
+        // Create database entry first
+        const ticketId = database.createTicket(interaction.guild.id, interaction.user.id, reason, selectedPlanName);
+        const topic = `Support Ticket: ${reason} - Plan: ${selectedPlanName}`;
+        
+        // Validate category exists
+        const category = interaction.guild.channels.cache.get(config.ticketCategoryId);
+        if (!category || category.type !== 4) {
+          throw new Error(`Ticket category (${config.ticketCategoryId}) does not exist or is not a category channel. Please set a valid ticketCategoryId in config.`);
+        }
+
+        // Create the ticket channel
+        const channel = await createTicketChannel(
+          interaction.guild,
+          interaction.user,
+          ticketId,
+          reason,
+          topic,
+          config.supportStaffRoleId,
+          config.ticketCategoryId
+        );
+
+        // Update ticket with channel ID
+        database.updateTicketChannel(ticketId, channel.id);
+
+        // Create ticket embed for the ticket channel
+        const ticketEmbed = new EmbedBuilder()
+          .setColor('#5865F2')
+          .setTitle('🎫 Support Ticket Created')
+          .setDescription(`Type: ${reason}\nPlan: ${selectedPlanName}`)
+          .addFields(
+            { name: 'Ticket ID', value: `\`${ticketId}\``, inline: true },
+            { name: 'User', value: `<@${interaction.user.id}>`, inline: true },
+            { name: 'Created At', value: new Date().toLocaleString(), inline: true }
+          )
+          .setFooter({ text: 'Support team will respond shortly' })
+          .setTimestamp();
+
+        // Create ticket action buttons
+        const claimBtn = new ButtonBuilder()
+          .setCustomId(`ticket_claim_${ticketId}`)
+          .setLabel('Claim')
+          .setStyle(ButtonStyle.Primary)
+          .setEmoji('🙋');
+
+        const closeBtn = new ButtonBuilder()
+          .setCustomId(`ticket_close_${ticketId}`)
+          .setLabel('Close Ticket')
+          .setStyle(ButtonStyle.Danger)
+          .setEmoji('❌');
+
+        const lockBtn = new ButtonBuilder()
+          .setCustomId(`ticket_lock_${ticketId}`)
+          .setLabel('Lock')
+          .setStyle(ButtonStyle.Secondary)
+          .setEmoji('🔒');
+
+        const ticketButtonRow = new ActionRowBuilder()
+          .addComponents(claimBtn, closeBtn, lockBtn);
+
+        // Send initial message to ticket channel
+        await channel.send({ embeds: [ticketEmbed], components: [ticketButtonRow] });
+
+        // Send confirmation to user
+        const userEmbed = new EmbedBuilder()
+          .setColor('#00ff00')
+          .setTitle('✅ Support Ticket Created')
+          .setDescription(`Your ticket has been created!\n\nChannel: <#${channel.id}>\nTicket ID: \`${ticketId}\`\n\nA support team member will respond shortly.`)
+          .setFooter({ text: `Plan: ${selectedPlanName}` })
+          .setTimestamp();
+
+        await interaction.editReply({ embeds: [userEmbed] });
+      } catch (error) {
+        console.error('Error creating ticket from plan selection:', error.message);
+        console.error('Full error:', error);
+        
+        let errorMessage = '❌ Failed to create support ticket.';
+        
+        // Provide specific error details
+        if (error.message.includes('MISSING_PERMISSIONS')) {
+          errorMessage += '\n\nThe bot lacks permissions to create channels.';
+        } else if (error.message.includes('Unknown Channel')) {
+          errorMessage += '\n\nTicket category channel does not exist. Please set a valid ticketCategoryId in config.';
+        } else if (error.message.includes('INVALID_FORM_BODY')) {
+          errorMessage += '\n\nInvalid channel configuration.';
+        }
+        
+        await interaction.editReply({
+          content: errorMessage
+        });
+      }
+      return;
+    }
+  }
+
+  // Handle modal submissions (plan selection, bug reports, general support)
+  if (interaction.isModalSubmit()) {
+    // Defer immediately for all modal submissions
+    if (!interaction.deferred && !interaction.replied) {
+      await interaction.deferReply({ flags: MessageFlags.Ephemeral }).catch(() => {});
+    }
+
+    if (interaction.customId === 'buyPlanModal') {
+      try {
+        const selectedPlan = interaction.fields.getTextInputValue('planSelect');
+        const reason = 'Buy Plan';
+        
+        // Create database entry first
+        const ticketId = database.createTicket(interaction.guild.id, interaction.user.id, reason, selectedPlan);
+        const topic = `Support Ticket: ${reason} - Plan: ${selectedPlan}`;
+        
+        // Validate category exists
+        const category = interaction.guild.channels.cache.get(config.ticketCategoryId);
+        if (!category || category.type !== 4) {
+          throw new Error(`Ticket category (${config.ticketCategoryId}) does not exist or is not a category channel. Please set a valid ticketCategoryId in config.`);
+        }
+
+        // Create the ticket channel
+        const channel = await createTicketChannel(
+          interaction.guild,
+          interaction.user,
+          ticketId,
+          reason,
+          topic,
+          config.supportStaffRoleId,
+          config.ticketCategoryId
+        );
+
+        // Update ticket with channel ID
+        database.updateTicketChannel(ticketId, channel.id);
+
+        // Create ticket embed for the ticket channel
+        const ticketEmbed = new EmbedBuilder()
+          .setColor('#5865F2')
+          .setTitle('🎫 Support Ticket Created')
+          .setDescription(`Type: ${reason}\nPlan: ${selectedPlan}`)
+          .addFields(
+            { name: 'Ticket ID', value: `\`${ticketId}\``, inline: true },
+            { name: 'User', value: `<@${interaction.user.id}>`, inline: true },
+            { name: 'Created At', value: new Date().toLocaleString(), inline: true }
+          )
+          .setFooter({ text: 'Support team will respond shortly' })
+          .setTimestamp();
+
+        // Create ticket action buttons
+        const claimBtn = new ButtonBuilder()
+          .setCustomId(`ticket_claim_${ticketId}`)
+          .setLabel('Claim')
+          .setStyle(ButtonStyle.Primary)
+          .setEmoji('🙋');
+
+        const closeBtn = new ButtonBuilder()
+          .setCustomId(`ticket_close_${ticketId}`)
+          .setLabel('Close Ticket')
+          .setStyle(ButtonStyle.Danger)
+          .setEmoji('❌');
+
+        const lockBtn = new ButtonBuilder()
+          .setCustomId(`ticket_lock_${ticketId}`)
+          .setLabel('Lock')
+          .setStyle(ButtonStyle.Secondary)
+          .setEmoji('🔒');
+
+        const ticketButtonRow = new ActionRowBuilder()
+          .addComponents(claimBtn, closeBtn, lockBtn);
+
+        // Send initial message to ticket channel
+        await channel.send({ embeds: [ticketEmbed], components: [ticketButtonRow] });
+
+        // Send confirmation to user
+        const userEmbed = new EmbedBuilder()
+          .setColor('#00ff00')
+          .setTitle('✅ Support Ticket Created')
+          .setDescription(`Your ticket has been created!\n\nChannel: <#${channel.id}>\nTicket ID: \`${ticketId}\`\n\nA support team member will respond shortly.`)
+          .setFooter({ text: `Plan: ${selectedPlan}` })
+          .setTimestamp();
+
+        await interaction.editReply({ embeds: [userEmbed] });
+      } catch (error) {
+        console.error('Error creating ticket from modal (buyPlanModal):', error.message);
+        console.error('Full error:', error);
+        
+        let errorMessage = '❌ Failed to create support ticket.';
+        
+        if (error.message.includes('MISSING_PERMISSIONS')) {
+          errorMessage += '\n\nThe bot lacks permissions to create channels.';
+        } else if (error.message.includes('Unknown Channel')) {
+          errorMessage += '\n\nTicket category channel does not exist. Please set a valid ticketCategoryId in config.';
+        } else if (error.message.includes('INVALID_FORM_BODY')) {
+          errorMessage += '\n\nInvalid channel configuration.';
+        }
+        
+        await interaction.editReply({
+          content: errorMessage
+        });
+      }
+    } else if (interaction.customId === 'supportIssueModal' || interaction.customId === 'bugReportModal') {
+      try {
+        const issueDescription = interaction.fields.getTextInputValue('issueDescription');
+        const ticketType = interaction.customId === 'supportIssueModal' ? 'General Support' : 'Bug Report';
+        const isSupport = interaction.customId === 'supportIssueModal';
+        
+        // Create database entry first
+        const ticketId = database.createTicket(interaction.guild.id, interaction.user.id, ticketType, issueDescription);
+        const topic = `Support Ticket: ${ticketType}`;
+        
+        // Validate category exists
+        const category = interaction.guild.channels.cache.get(config.ticketCategoryId);
+        if (!category || category.type !== 4) {
+          throw new Error(`Ticket category (${config.ticketCategoryId}) does not exist or is not a category channel. Please set a valid ticketCategoryId in config.`);
+        }
+
+        // Create the ticket channel
+        const channel = await createTicketChannel(
+          interaction.guild,
+          interaction.user,
+          ticketId,
+          ticketType,
+          topic,
+          config.supportStaffRoleId,
+          config.ticketCategoryId
+        );
+
+        // Update ticket with channel ID
+        database.updateTicketChannel(ticketId, channel.id);
+
+        // Create ticket embed for the ticket channel with issue details
+        const ticketEmbed = new EmbedBuilder()
+          .setColor(isSupport ? '#5865F2' : '#FF5733')
+          .setTitle(`🎫 ${ticketType} Ticket`)
+          .setDescription('A new support ticket has been created.')
+          .addFields(
+            { name: 'Issue/Bug Description', value: issueDescription || 'No description provided', inline: false },
+            { name: 'Ticket ID', value: `\`${ticketId}\``, inline: true },
+            { name: 'User', value: `<@${interaction.user.id}>`, inline: true },
+            { name: 'Server', value: `\`${interaction.guild.name}\``, inline: true },
+            { name: 'Created At', value: new Date().toLocaleString(), inline: true }
+          )
+          .setFooter({ text: 'Support team will respond shortly' })
+          .setTimestamp();
+
+        // Create ticket action buttons
+        const claimBtn = new ButtonBuilder()
+          .setCustomId(`ticket_claim_${ticketId}`)
+          .setLabel('Claim')
+          .setStyle(ButtonStyle.Primary)
+          .setEmoji('🙋');
+
+        const closeBtn = new ButtonBuilder()
+          .setCustomId(`ticket_close_${ticketId}`)
+          .setLabel('Close Ticket')
+          .setStyle(ButtonStyle.Danger)
+          .setEmoji('❌');
+
+        const lockBtn = new ButtonBuilder()
+          .setCustomId(`ticket_lock_${ticketId}`)
+          .setLabel('Lock')
+          .setStyle(ButtonStyle.Secondary)
+          .setEmoji('🔒');
+
+        const ticketButtonRow = new ActionRowBuilder()
+          .addComponents(claimBtn, closeBtn, lockBtn);
+
+        // Send initial message to ticket channel
+        await channel.send({ embeds: [ticketEmbed], components: [ticketButtonRow] });
+
+        // Send confirmation to user
+        const userEmbed = new EmbedBuilder()
+          .setColor(isSupport ? '#5865F2' : '#FF5733')
+          .setTitle('✅ Ticket Created')
+          .setDescription(`Your ${ticketType.toLowerCase()} ticket has been created!\n\nChannel: <#${channel.id}>\nTicket ID: \`${ticketId}\`\n\nA support team member will respond shortly.`)
+          .setFooter({ text: `Server: ${interaction.guild.name}` })
+          .setTimestamp();
+
+        await interaction.editReply({ embeds: [userEmbed] });
+      } catch (error) {
+        console.error('Error creating issue ticket from modal:', error.message);
+        console.error('Full error:', error);
+        
+        let errorMessage = '❌ Failed to create support ticket.';
+        
+        if (error.message.includes('MISSING_PERMISSIONS')) {
+          errorMessage += '\n\nThe bot lacks permissions to create channels.';
+        } else if (error.message.includes('Unknown Channel')) {
+          errorMessage += '\n\nTicket category channel does not exist. Please set a valid ticketCategoryId in config.';
+        } else if (error.message.includes('INVALID_FORM_BODY')) {
+          errorMessage += '\n\nInvalid channel configuration.';
+        }
+        
+        await interaction.editReply({
+          content: errorMessage
+        });
+      }
     }
     return;
   }
 
   // Handle button interactions for ticket creation
   if (interaction.isButton()) {
-    if (interaction.customId.startsWith('ticket_')) {
-      const parts = interaction.customId.split('_');
-      const action = parts[1];
-      const ticketId = parts.slice(2).join('_');
-
-      // Check if this is a ticket action button (has action + ticketId)
-      if (['claim', 'close', 'lock'].includes(action) && ticketId) {
-        try {
-          const ticket = database.getTicket(ticketId);
-          if (!ticket) {
-            await interaction.reply({ content: '❌ Ticket not found!', flags: MessageFlags.Ephemeral });
-            return;
-          }
-
-          if (action === 'claim') {
-            // Check if user is admin
-            if (!interaction.member.permissions.has('Administrator')) {
-              await interaction.reply({ content: '❌ Only admins can claim tickets!', flags: MessageFlags.Ephemeral });
-              return;
-            }
-
-            // Store claimed by user in ticket
-            if (!ticket.claimedBy) {
-              database.updateTicketClaim(ticketId, interaction.user.id);
-              
-              // Rename channel to include check emoji
-              const channel = interaction.channel;
-              const oldName = channel.name;
-              const newName = oldName.startsWith('✅') ? oldName : `✅${oldName}`;
-              
-              try {
-                await channel.setName(newName);
-              } catch (error) {
-                console.error('Error renaming channel:', error);
-              }
-              
-              const embed = new EmbedBuilder()
-                .setColor('#00ff00')
-                .setTitle('✅ Ticket Claimed')
-                .setDescription(`This ticket has been claimed by <@${interaction.user.id}>`)
-                .setTimestamp();
-              await interaction.reply({ embeds: [embed] });
-              return;
-            } else {
-              await interaction.reply({ content: '❌ This ticket is already claimed!', flags: MessageFlags.Ephemeral });
-              return;
-            }
-          } else if (action === 'close') {
-            // Check if user is admin or ticket creator
-            if (interaction.user.id !== ticket.userId && !interaction.member.permissions.has('Administrator')) {
-              await interaction.reply({ content: '❌ Only admins or the ticket creator can close this ticket!', flags: MessageFlags.Ephemeral });
-              return;
-            }
-
-            database.closeTicket(ticketId);
-            const channel = interaction.channel;
-            
-            const embed = new EmbedBuilder()
-              .setColor('#FF5733')
-              .setTitle('🎫 Ticket Closed')
-              .setDescription('This ticket has been closed. The channel will be deleted in 5 seconds.')
-              .setTimestamp();
-            
-            await interaction.reply({ embeds: [embed] });
-            
-            // Delete channel after 5 seconds
-            setTimeout(async () => {
-              try {
-                await channel.delete('Ticket closed');
-              } catch (error) {
-                console.error('Error deleting ticket channel:', error);
-              }
-            }, 5000);
-            return;
-          } else if (action === 'lock') {
-            // Check if user is admin
-            if (!interaction.member.permissions.has('Administrator')) {
-              await interaction.reply({ content: '❌ Only admins can lock/unlock tickets!', flags: MessageFlags.Ephemeral });
-              return;
-            }
-
-            // Toggle lock status
-            const isLocked = ticket.locked || false;
-            const newLockStatus = !isLocked;
-            database.updateTicketLock(ticketId, newLockStatus);
-
-            // Get the current message to update buttons
-            const message = await interaction.channel.messages.fetch(interaction.message.id);
-            
-            // Recreate buttons with updated lock status
-            const claimBtn = new ButtonBuilder()
-              .setCustomId(`ticket_claim_${ticketId}`)
-              .setLabel('Claim')
-              .setStyle(ButtonStyle.Primary)
-              .setEmoji('🙋')
-              .setDisabled(newLockStatus);
-
-            const closeBtn = new ButtonBuilder()
-              .setCustomId(`ticket_close_${ticketId}`)
-              .setLabel('Close Ticket')
-              .setStyle(ButtonStyle.Danger)
-              .setEmoji('❌')
-              .setDisabled(newLockStatus);
-
-            const lockBtn = new ButtonBuilder()
-              .setCustomId(`ticket_lock_${ticketId}`)
-              .setLabel(newLockStatus ? 'Unlock' : 'Lock')
-              .setStyle(newLockStatus ? ButtonStyle.Success : ButtonStyle.Secondary)
-              .setEmoji(newLockStatus ? '🔓' : '🔒');
-
-            const ticketButtonRow = new ActionRowBuilder()
-              .addComponents(claimBtn, closeBtn, lockBtn);
-
-            await message.edit({ components: [ticketButtonRow] });
-
-            const statusEmbed = new EmbedBuilder()
-              .setColor(newLockStatus ? '#FF5733' : '#00ff00')
-              .setTitle(newLockStatus ? '🔒 Ticket Locked' : '🔓 Ticket Unlocked')
-              .setDescription(newLockStatus ? 'This ticket is now locked. No messages can be sent.' : 'This ticket is now unlocked.')
-              .setTimestamp();
-
-            await interaction.reply({ embeds: [statusEmbed] });
-            return;
-          }
-        } catch (error) {
-          console.error('Error handling ticket action:', error);
-          await interaction.reply({ content: '❌ Failed to process action. Please try again.', flags: MessageFlags.Ephemeral });
+    // DEFER IMMEDIATELY to prevent timeout
+    // Determine which type of deferral based on button action
+    const isModalButton = interaction.customId.includes('general_support') || interaction.customId.includes('report_bug');
+    
+    try {
+      if (!interaction.deferred && !interaction.replied) {
+        if (!isModalButton) {
+          // Regular buttons and menu displays use deferReply
+          // Do NOT defer for modal buttons - they need to call showModal() immediately
+          await interaction.deferReply({ flags: MessageFlags.Ephemeral }).catch(() => {});
         }
-      } else {
-        // This is a ticket panel button (buy_plan, general_support, report_bug)
-        const ticketType = interaction.customId.replace('ticket_', '');
-        
+      }
+    } catch (error) {
+      console.error('Error deferring interaction:', error);
+    }
+
+    try {
+      // Handle modal buttons FIRST (before ticket_ check) since they don't get deferred
+      if (interaction.customId === 'ticket_general_support' || interaction.customId === 'ticket_report_bug') {
         try {
-          const reason = ticketType.replace(/_/g, ' ').charAt(0).toUpperCase() + ticketType.replace(/_/g, ' ').slice(1);
+          const ticketType = interaction.customId === 'ticket_general_support' ? 'general_support' : 'report_bug';
+          const modalId = ticketType === 'general_support' ? 'supportIssueModal' : 'bugReportModal';
+          const modalTitle = ticketType === 'general_support' ? 'General Support Request' : 'Bug Report';
           
-          // Create ticket in database first to get the ticketId
-          const ticketId = database.createTicket(interaction.guild.id, interaction.user.id, reason, null);
+          const modal = new ModalBuilder()
+            .setCustomId(modalId)
+            .setTitle(modalTitle);
+
+          const issueInput = new TextInputBuilder()
+            .setCustomId('issueDescription')
+            .setLabel('Describe your issue or bug:')
+            .setStyle(TextInputStyle.Paragraph)
+            .setPlaceholder('Please provide as much detail as possible...')
+            .setMinLength(10)
+            .setMaxLength(2000)
+            .setRequired(true);
+
+          const actionRow = new ActionRowBuilder().addComponents(issueInput);
+          modal.addComponents(actionRow);
+
+          // Show modal directly - no deferral for these buttons
+          await interaction.showModal(modal);
+        } catch (error) {
+          console.error('Error showing issue modal:', error);
+          try {
+            await interaction.reply({
+              content: '❌ Failed to show issue form. Please try again later.',
+              flags: MessageFlags.Ephemeral
+            });
+          } catch (replyError) {
+            console.error('Error sending modal error message:', replyError);
+          }
+        }
+        return;
+      }
+
+      if (interaction.customId.startsWith('ticket_')) {
+        // Handle panel buttons - show plan selection menu or modal
+        if (interaction.customId === 'ticket_buy_plan') {
+          try {
+            // Show plan selection menu
+            const selectOptions = [
+              ...config.plans.budget.map(plan => ({
+                label: plan.name,
+                value: plan.name,
+                description: plan.specs,
+                emoji: '🟢'
+              })),
+              ...config.plans.enterprise.map(plan => ({
+                label: plan.name,
+                value: plan.name,
+                description: plan.specs,
+                emoji: '🔴'
+              }))
+            ];
+
+            const planSelect = new StringSelectMenuBuilder()
+              .setCustomId('buyPlanSelect')
+              .setPlaceholder('Choose a plan...')
+              .addOptions(selectOptions);
+
+            const selectRow = new ActionRowBuilder().addComponents(planSelect);
+
+            const budgetPlans = config.plans.budget.map(p => `${p.name} - ${p.price}`).join('\n');
+            const enterprisePlans = config.plans.enterprise.map(p => `${p.name} - ${p.price}`).join('\n');
+            const addonsList = config.addons.map(a => `${a.name} - ${a.price}`).join('\n');
+
+            const planEmbed = new EmbedBuilder()
+              .setColor('#5865F2')
+              .setTitle('💰 Choose Your Plan')
+              .setDescription('Select a plan from the dropdown below')
+              .addFields(
+                { name: '🟢 Budget Dedicated', value: budgetPlans || 'Loading...', inline: false },
+                { name: '🔴 Enterprise Dedicated', value: enterprisePlans || 'Loading...', inline: false },
+                { name: '🎁 Optional Add-ons (Contact Support)', value: addonsList || 'Loading...', inline: false }
+              )
+              .setFooter({ text: 'Select a plan below' })
+              .setTimestamp();
+
+            await interaction.editReply({
+              embeds: [planEmbed],
+              components: [selectRow]
+            });
+          } catch (error) {
+            console.error('Error showing plan menu:', error);
+            await interaction.editReply({
+              content: '❌ Failed to show plan selection. Please try again later.'
+            });
+          }
+          return;
+        } else {
+          // This is a ticket panel button (buy_plan, general_support, report_bug)
+          const ticketType = interaction.customId.replace('ticket_', '');
+
+          // Already deferred above, no need to defer again
+
+          // Special handling for buy_plan button - show plan selection menu
+          if (ticketType === 'buy_plan') {
+            try {
+              // Get plans from config
+              const allPlans = [...config.plans.budget, ...config.plans.enterprise];
+
+              // Create select menu options for all plans
+              const selectOptions = allPlans.map(plan => ({
+                label: `${plan.name} - ${plan.price}`,
+                description: plan.specs,
+                value: plan.name
+              }));
+
+              // Create select menu
+              const planSelect = new StringSelectMenuBuilder()
+                .setCustomId('buyPlanSelect')
+                .setPlaceholder('Choose a plan...')
+                .addOptions(selectOptions);
+
+              const selectRow = new ActionRowBuilder()
+                .addComponents(planSelect);
+
+              // Send message with select menu
+              const budgetPlans = config.plans.budget.map(p => `${p.name} - ${p.price}`).join('\n');
+              const enterprisePlans = config.plans.enterprise.map(p => `${p.name} - ${p.price}`).join('\n');
+              const addonsList = config.addons.map(a => `${a.name} - ${a.price}`).join('\n');
+
+              const planEmbed = new EmbedBuilder()
+                .setColor('#5865F2')
+                .setTitle('💰 Choose Your Plan')
+                .setDescription('Select a plan from the dropdown below to create a support ticket')
+                .addFields(
+                  { name: '🟢 Budget Dedicated', value: budgetPlans || 'Loading...', inline: false },
+                  { name: '🔴 Enterprise Dedicated', value: enterprisePlans || 'Loading...', inline: false },
+                  { name: '🎁 Optional Add-ons (Contact Support)', value: addonsList || 'Loading...', inline: false }
+                )
+                .setFooter({ text: 'Select a plan below' })
+                .setTimestamp();
+
+              await interaction.editReply({
+                embeds: [planEmbed],
+                components: [selectRow]
+              });
+            } catch (error) {
+              console.error('Error showing plan menu:', error);
+              console.error('Config plans:', config.plans);
+              console.error('Config addons:', config.addons);
+              await interaction.editReply({
+                content: `❌ Failed to show plan selection: ${error.message}`
+              });
+            }
+          } else {
+            // All other ticket panel buttons should have been deferred
+            // This shouldn't be reached for general_support or report_bug
+          }
+        }
+      }
+
+      // Handle ticket action buttons (claim, close, lock)
+      if (interaction.customId.startsWith('ticket_claim_')) {
+        try {
+          const ticketId = interaction.customId.replace('ticket_claim_', '');
           const ticket = database.getTicket(ticketId);
-        
-        // Create Discord channel for the ticket
-        const channel = await interaction.guild.channels.create({
-          name: `ticket-${ticket.number}`,
-          type: 0, // Text channel
-          topic: `Support Ticket: ${reason}`,
-          parent: '1459548790833807398', // Ticket category
-          permissionOverwrites: [
-            {
-              id: interaction.guild.id,
-              deny: ['ViewChannel'], // Hide from @everyone
-            },
-            {
-              id: interaction.user.id,
-              allow: ['ViewChannel', 'SendMessages', 'ReadMessageHistory'],
-            },
-            {
-              id: '1470391935892983892', // Support staff role
-              allow: ['ViewChannel', 'SendMessages', 'ReadMessageHistory'],
-            },
-            {
-              id: process.env.ADMIN_ROLE_ID || interaction.guild.ownerId,
-              allow: ['ViewChannel', 'SendMessages', 'ReadMessageHistory'], // Admins can see
-            },
-          ],
+          
+          if (!ticket) {
+            await interaction.editReply({
+              content: '❌ Ticket not found!'
+            });
+            return;
+          }
+
+          // Update ticket with claimer info
+          database.updateTicketClaim(ticketId, interaction.user.id);
+
+          const claimEmbed = new EmbedBuilder()
+            .setColor('#5865F2')
+            .setTitle('✅ Ticket Claimed')
+            .setDescription(`This ticket has been claimed by <@${interaction.user.id}>`)
+            .setTimestamp();
+
+          await interaction.editReply({
+            embeds: [claimEmbed]
           });
 
-          // Update ticket with channel ID
-          database.updateTicketChannel(ticketId, channel.id);
-
-          // Send ticket details to the support channel
-          const ticketEmbed = new EmbedBuilder()
-            .setColor('#5865F2')
-            .setTitle('🎫 New Support Ticket')
-            .addFields(
-              { name: 'Ticket ID', value: `\`${ticketId}\``, inline: true },
-              { name: 'User', value: `<@${interaction.user.id}>`, inline: true },
-              { name: 'Type', value: reason, inline: false },
-              { name: 'Status', value: 'Open', inline: true },
-              { name: 'Created At', value: new Date().toLocaleString(), inline: true }
-            )
-            .setFooter({ text: 'Reply in this channel to communicate with the support team' })
-            .setTimestamp();
-
-          // Create ticket action buttons
-          const claimBtn = new ButtonBuilder()
-            .setCustomId(`ticket_claim_${ticketId}`)
-            .setLabel('Claim')
-            .setStyle(ButtonStyle.Primary)
-            .setEmoji('🙋');
-
-          const closeBtn = new ButtonBuilder()
-            .setCustomId(`ticket_close_${ticketId}`)
-            .setLabel('Close Ticket')
-            .setStyle(ButtonStyle.Danger)
-            .setEmoji('❌');
-
-          const lockBtn = new ButtonBuilder()
-            .setCustomId(`ticket_lock_${ticketId}`)
-            .setLabel('Lock')
-            .setStyle(ButtonStyle.Secondary)
-            .setEmoji('🔒');
-
-          const ticketButtonRow = new ActionRowBuilder()
-            .addComponents(claimBtn, closeBtn, lockBtn);
-
-          await channel.send({ embeds: [ticketEmbed], components: [ticketButtonRow] });
-
-          // Reply to user
-          const userEmbed = new EmbedBuilder()
-            .setColor('#5865F2')
-            .setTitle('✅ Support Ticket Created')
-            .setDescription(`Your support ticket has been created!\n\nChannel: <#${channel.id}>\nTicket ID: \`${ticketId}\`\nType: ${reason}`)
-            .setFooter({ text: 'A support team member will respond shortly' })
-            .setTimestamp();
-
-          await interaction.reply({ embeds: [userEmbed], flags: MessageFlags.Ephemeral });
+          // Send confirmation in ticket channel
+          const channel = interaction.guild.channels.cache.get(ticket.channelId);
+          if (channel) {
+            await channel.send({
+              embeds: [claimEmbed]
+            }).catch(() => {});
+          }
         } catch (error) {
-          console.error('Error creating ticket from button:', error);
-          await interaction.reply({ 
-            content: '❌ Failed to create support ticket. Please try again later.',
-            flags: MessageFlags.Ephemeral
+          console.error('Error claiming ticket:', error);
+          await interaction.editReply({
+            content: '❌ Failed to claim ticket. Please try again later.'
           });
         }
+        return;
+      }
+
+      if (interaction.customId.startsWith('ticket_close_')) {
+        try {
+          const ticketId = interaction.customId.replace('ticket_close_', '');
+          const ticket = database.getTicket(ticketId);
+          
+          if (!ticket) {
+            await interaction.editReply({
+              content: '❌ Ticket not found!'
+            });
+            return;
+          }
+
+          // Check if user has permission to close (owner or admin)
+          if (ticket.userId !== interaction.user.id && !interaction.member.permissions.has('Administrator')) {
+            await interaction.editReply({
+              content: '❌ You can only close your own tickets!'
+            });
+            return;
+          }
+
+          // Delete the channel
+          const channel = interaction.guild.channels.cache.get(ticket.channelId);
+          if (channel) {
+            await channel.delete('Ticket closed by ' + interaction.user.username);
+          }
+
+          // Mark as closed in database
+          database.closeTicket(ticketId);
+
+          await interaction.editReply({
+            content: '✅ Ticket has been closed and channel deleted.'
+          });
+        } catch (error) {
+          console.error('Error closing ticket:', error);
+          await interaction.editReply({
+            content: '❌ Failed to close ticket. Please try again later.'
+          });
+        }
+        return;
+      }
+
+      if (interaction.customId.startsWith('ticket_lock_')) {
+        try {
+          const ticketId = interaction.customId.replace('ticket_lock_', '');
+          const ticket = database.getTicket(ticketId);
+          
+          if (!ticket) {
+            await interaction.editReply({
+              content: '❌ Ticket not found!'
+            });
+            return;
+          }
+
+          // Check if user has permission to lock (staff role or admin)
+          if (!interaction.member.roles.cache.has(config.supportStaffRoleId) && !interaction.member.permissions.has('Administrator')) {
+            await interaction.editReply({
+              content: '❌ Only support staff can lock tickets!'
+            });
+            return;
+          }
+
+          // Toggle lock status
+          const newLockStatus = !ticket.locked;
+          database.updateTicketLock(ticketId, newLockStatus);
+
+          const lockStatus = newLockStatus ? 'locked' : 'unlocked';
+          const lockEmbed = new EmbedBuilder()
+            .setColor(newLockStatus ? '#FF5733' : '#00FF00')
+            .setTitle(`🔒 Ticket ${lockStatus.charAt(0).toUpperCase() + lockStatus.slice(1)}`)
+            .setDescription(`This ticket has been ${lockStatus} by <@${interaction.user.id}>`)
+            .setTimestamp();
+
+          await interaction.editReply({
+            embeds: [lockEmbed]
+          });
+
+          // Send confirmation in ticket channel
+          const channel = interaction.guild.channels.cache.get(ticket.channelId);
+          if (channel) {
+            await channel.send({
+              embeds: [lockEmbed]
+            }).catch(() => {});
+          }
+        } catch (error) {
+          console.error('Error locking ticket:', error);
+          await interaction.editReply({
+            content: '❌ Failed to lock/unlock ticket. Please try again later.'
+          });
+        }
+        return;
+      }
+    } catch (error) {
+      console.error('Button interaction error:', error);
+      if (!interaction.replied && !interaction.deferred) {
+        await interaction.reply({ content: '❌ An error occurred. Please try again.', flags: MessageFlags.Ephemeral }).catch(() => {});
+      } else if (interaction.deferred && !interaction.replied) {
+        await interaction.editReply({ content: '❌ An error occurred. Please try again.' }).catch(() => {});
       }
     }
     return;
@@ -3696,136 +4080,20 @@ client.on('interactionCreate', async (interaction) => {
   const user = interaction.user;
 
   try {
-    // /ping
-    if (commandName === 'ping') {
-      const latency = Date.now() - interaction.createdTimestamp;
-      const apiLatency = Math.round(client.ws.ping);
-      await interaction.reply(`🏓 Pong!\n⏱️ Message Latency: ${latency}ms\n📡 API Latency: ${apiLatency}ms`);
-    }
-
-    // /uptime
-    else if (commandName === 'uptime') {
-      const services = monitor.getServices();
-      const embed = new EmbedBuilder()
-        .setColor('#00ff00')
-        .setTitle('🧊 Uptime Monitor')
-        .setDescription('Service Status & Performance')
-        .setThumbnail(client.user.displayAvatarURL());
-
-      const regions = {};
-      for (const service of services) {
-        if (!regions[service.region]) regions[service.region] = [];
-        regions[service.region].push(service);
-      }
-
-      for (const [region, regionServices] of Object.entries(regions)) {
-        let fieldValue = '';
-        for (const service of regionServices) {
-          const statusEmoji = service.status === 'UP' ? '🟢' : '🔴';
-          const uptimeStr = monitor.getUptimeString(service.upSince);
-          fieldValue += `${statusEmoji} **${service.name}**\n`;
-          fieldValue += `• ping: ${service.ping}ms • 1h: ${service.uptime1h}% • 24h: ${service.uptime24h}% • since start: ${service.uptimeTotal}%\n`;
-          fieldValue += `• current: ${service.status} for ${uptimeStr}\n\n`;
-        }
-        embed.addFields({ name: region, value: fieldValue, inline: false });
-      }
-
-      embed.setFooter({ text: `Checks every ${config.checkInterval / 1000}s • Powered by ${config.powered_by}` });
-      embed.setTimestamp();
-      await interaction.reply({ embeds: [embed] });
-    }
-
-    // /status
-    else if (commandName === 'status') {
-      const services = monitor.getServices();
-      const upServices = services.filter((s) => s.status === 'UP').length;
-      const downServices = services.length - upServices;
-
-      const embed = new EmbedBuilder()
-        .setColor(downServices === 0 ? '#00ff00' : '#ff6600')
-        .setTitle('📊 System Status')
-        .addFields(
-          { name: 'Services Online', value: `🟢 ${upServices}/${services.length}`, inline: true },
-          { name: 'Services Down', value: `🔴 ${downServices}/${services.length}`, inline: true },
-          {
-            name: 'Average Ping',
-            value: `${Math.round(services.reduce((a, b) => a + b.ping, 0) / services.length)}ms`,
-            inline: true,
-          }
-        );
-
-      await interaction.reply({ embeds: [embed] });
-    }
-
-    // /user
-    else if (commandName === 'user') {
-      const target = interaction.options.getUser('target') || user;
-      const embed = new EmbedBuilder()
-        .setColor('#0099ff')
-        .setTitle(`User Info: ${target.username}`)
-        .setThumbnail(target.displayAvatarURL())
-        .addFields(
-          { name: 'Username', value: target.username, inline: true },
-          { name: 'User ID', value: target.id, inline: true },
-          { name: 'Bot', value: target.bot ? 'Yes' : 'No', inline: true },
-          { name: 'Account Created', value: target.createdAt.toDateString(), inline: false }
-        );
-      await interaction.reply({ embeds: [embed] });
-    }
-
-    // /avatar
-    else if (commandName === 'avatar') {
-      const target = interaction.options.getUser('target') || user;
-      const embed = new EmbedBuilder()
-        .setColor('#0099ff')
-        .setTitle(`${target.username}'s Avatar`)
-        .setImage(target.displayAvatarURL({ size: 512 }));
-      await interaction.reply({ embeds: [embed] });
-    }
-
-    // /serverinfo
-    else if (commandName === 'serverinfo') {
-      const guild = interaction.guild;
-      const botCount = guild.members.cache.filter(m => m.user.bot).size;
-      const userCount = guild.members.cache.filter(m => !m.user.bot).size;
-
-      const embed = new EmbedBuilder()
-        .setColor('#0099ff')
-        .setTitle(`📊 Server Information - ${guild.name}`)
-        .setThumbnail(guild.iconURL())
-        .addFields(
-          { name: 'Server Name', value: guild.name, inline: true },
-          { name: 'Server ID', value: guild.id, inline: true },
-          { name: 'Owner', value: `<@${guild.ownerId}>`, inline: true },
-          { name: 'Total Members', value: guild.memberCount.toString(), inline: true },
-          { name: 'Users', value: userCount.toString(), inline: true },
-          { name: 'Bots', value: botCount.toString(), inline: true },
-          { name: 'Channels', value: guild.channels.cache.size.toString(), inline: true },
-          { name: 'Roles', value: guild.roles.cache.size.toString(), inline: true },
-          { name: 'Created At', value: guild.createdAt.toDateString(), inline: true }
-        );
-      await interaction.reply({ embeds: [embed] });
-    }
-
-    // /botinfo
-    else if (commandName === 'botinfo') {
-      const embed = new EmbedBuilder()
-        .setColor('#0099ff')
-        .setTitle('🤖 Bot Information')
-        .setThumbnail(client.user.displayAvatarURL())
-        .addFields(
-          { name: 'Bot Name', value: client.user.username, inline: true },
-          { name: 'Bot ID', value: client.user.id, inline: true },
-          { name: 'Servers', value: client.guilds.cache.size.toString(), inline: true },
-          { name: 'Uptime', value: `${Math.floor(client.uptime / 1000)}s`, inline: true },
-          { name: 'Ping', value: `${Math.round(client.ws.ping)}ms`, inline: true },
-          { name: 'Created', value: client.user.createdAt.toDateString(), inline: true }
-        );
-      await interaction.reply({ embeds: [embed] });
-    }
+    // ==================== PLUGIN COMMANDS ====================
+    // The following commands are now handled by plugins:
+    // - /ping (Utility plugin)
+    // - /uptime (Utility plugin)
+    // - /status (Utility plugin)
+    // - /user (UserInfo plugin)
+    // - /avatar (UserInfo plugin)
+    // - /serverinfo (UserInfo plugin)
+    // - /botinfo (UserInfo plugin)
+    // Commands are auto-registered from plugins and handled by plugin system
+    // (No code needed here - plugins handle it automatically)
 
     // /stats
-    else if (commandName === 'stats') {
+    if (commandName === 'stats') {
       const target = interaction.options.getUser('target') || user;
       const stats = database.getStats(target.id);
       const warnings = database.getWarnings(target.id);
@@ -3913,108 +4181,12 @@ client.on('interactionCreate', async (interaction) => {
       await interaction.reply({ embeds: [embed] });
     }
 
-    // /8ball
-    else if (commandName === '8ball') {
-      const question = interaction.options.getString('question');
-      const responses = [
-        { text: 'Yes, definitely!', emoji: '✅' },
-        { text: 'No, definitely not.', emoji: '❌' },
-        { text: 'Maybe...', emoji: '🤔' },
-        { text: 'Ask again later.', emoji: '⏰' },
-        { text: 'Outlook not so good.', emoji: '😟' },
-        { text: 'The signs point to yes.', emoji: '👍' },
-        { text: 'Don\'t count on it.', emoji: '👎' },
-        { text: 'Absolutely!', emoji: '🎉' },
-        { text: 'Very doubtful.', emoji: '😕' },
-        { text: 'All signs say no.', emoji: '⛔' },
-      ];
-
-      const response = responses[Math.floor(Math.random() * responses.length)];
-      await interaction.reply(`🎱 ${response.emoji} ${response.text}`);
-    }
-
-    // /dice
-    else if (commandName === 'dice') {
-      const sides = interaction.options.getInteger('sides') || 6;
-      if (sides < 2 || sides > 100) {
-        await interaction.reply('🎲 Dice must have between 2-100 sides!');
-        return;
-      }
-      const roll = Math.floor(Math.random() * sides) + 1;
-      await interaction.reply(`🎲 You rolled a **${roll}** (d${sides})`);
-    }
-
-    // /flip
-    else if (commandName === 'flip') {
-      const result = Math.random() < 0.5 ? 'Heads' : 'Tails';
-      await interaction.reply(`🪙 ${result}!`);
-    }
-
-    // /joke
-    else if (commandName === 'joke') {
-      const jokes = [
-        'Why don\'t scientists trust atoms? Because they make up everything!',
-        'Why did the scarecrow win an award? He was outstanding in his field!',
-        'I would tell a chemistry joke, but I know I wouldn\'t get a reaction.',
-        'Why don\'t eggs tell jokes? They\'d crack each other up!',
-        'Did you hear about the mathematician who\'s afraid of negative numbers? He\'ll stop at nothing to avoid them!',
-        'Why did the coffee file a police report? It got mugged!',
-        'What do you call a fake noodle? An impasta!',
-        'I\'m reading a book on the history of glue. Can\'t put it down.'
-      ];
-      const joke = jokes[Math.floor(Math.random() * jokes.length)];
-      await interaction.reply(`😂 ${joke}`);
-    }
-
-    // /balance
-    else if (commandName === 'balance') {
-      const target = interaction.options.getUser('target') || user;
-      const balance = database.getBalance?.(target.id) || 1000;
-
-      const embed = new EmbedBuilder()
-        .setColor('#00ff00')
-        .setTitle(`💰 Balance - ${target.username}`)
-        .setThumbnail(target.displayAvatarURL())
-        .addFields(
-          { name: 'Credits', value: `${balance} 💳`, inline: true }
-        );
-      await interaction.reply({ embeds: [embed] });
-    }
-
-    // /pay
-    else if (commandName === 'pay') {
-      const target = interaction.options.getUser('user');
-      const amount = interaction.options.getInteger('amount');
-
-      if (amount <= 0) {
-        await interaction.reply('❌ Amount must be greater than 0!');
-        return;
-      }
-
-      if (target.id === user.id) {
-        await interaction.reply('❌ You can\'t pay yourself!');
-        return;
-      }
-
-      const senderBalance = database.getBalance?.(user.id) || 1000;
-      if (senderBalance < amount) {
-        await interaction.reply(`❌ You don't have enough credits! (You have: ${senderBalance})`);
-        return;
-      }
-
-      database.updateBalance?.(user.id, senderBalance - amount);
-      database.updateBalance?.(target.id, (database.getBalance?.(target.id) || 1000) + amount);
-
-      const embed = new EmbedBuilder()
-        .setColor('#00ff00')
-        .setTitle('💰 Transfer Complete')
-        .addFields(
-          { name: 'From', value: user.username, inline: true },
-          { name: 'To', value: target.username, inline: true },
-          { name: 'Amount', value: `💳 ${amount}`, inline: true }
-        );
-      await interaction.reply({ embeds: [embed] });
-    }
+    // ==================== FUN COMMANDS ====================
+    // The following commands are now handled by the Fun plugin:
+    // - /8ball (Fun plugin)
+    // - /dice (Fun plugin)
+    // - /flip (Fun plugin)
+    // - /joke (Fun plugin)
 
     // /reviews
     else if (commandName === 'reviews') {
@@ -4164,30 +4336,16 @@ client.on('interactionCreate', async (interaction) => {
       await interaction.reply({ embeds: [embed] });
     }
 
-    // /help
-    else if (commandName === 'help') {
-      const embed = new EmbedBuilder()
-        .setColor('#0099ff')
-        .setTitle('📚 Available Commands')
-        .addFields(
-          { name: 'General Commands', value: '`/ping` - Bot latency\n`/help` - This message', inline: false },
-          { name: 'Info Commands', value: '`/user` - User info\n`/serverinfo` - Server info\n`/avatar` - Get avatar\n`/botinfo` - Bot information', inline: false },
-          { name: 'Fun Commands', value: '`/8ball` - Magic 8 ball\n`/dice` - Roll a dice\n`/flip` - Flip a coin\n`/joke` - Random joke', inline: false },
-          { name: 'User Stats & Level', value: '`/stats` - View user stats\n`/level` - Check user level\n`/leaderboard` - Top 10 users', inline: false },
-          { name: 'Economy', value: '`/balance` - Check balance\n`/pay` - Send credits', inline: false },
-          { name: 'Reviews', value: '`/reviews` - View service reviews\n`/myreviews` - View your reviews', inline: false },
-          { name: 'Utility Commands', value: '`/reminder` - Set a reminder', inline: false },
-          { name: 'Monitoring Commands', value: '`/uptime` - Show service uptime\n`/status` - Quick status check', inline: false },
-          { name: 'Bot Admin Commands', value: '`/setpresence` - Set bot presence & online status\n`/getstatus` - View bot status', inline: false },
-          { name: 'Prefix Commands', value: 'All commands also work with `y!` prefix (e.g., `y!ping`, `y!help`)', inline: false }
-        )
-        .setFooter({ text: 'Powered by Yuzaki | Both slash and prefix commands supported' });
-      await interaction.reply({ embeds: [embed] });
-    }
+    // /help - Now handled by Utility plugin
 
-    // /paid - Assign premium paid role for 30 days
-    else if (commandName === 'paid') {
-      // Only admins/mods can use this
+    // ==================== PREMIUM COMMANDS ====================
+    // The following commands are now handled by the Premium plugin:
+    // - /paid (Premium plugin)
+    // - /renew (Premium plugin)
+
+    // /available - Set owner status to available (kept in main bot)
+    if (commandName === 'available') {
+      // Only admins can use this
       if (!interaction.member.permissions.has('Administrator')) {
         await interaction.reply({ 
           content: '❌ Only administrators can use this command!',
@@ -4196,102 +4354,165 @@ client.on('interactionCreate', async (interaction) => {
         return;
       }
 
-      const targetUser = interaction.options.getUser('user');
-      const role = interaction.options.getRole('role');
+      const channelId = '1487514665398567144';
+      const channel = await client.channels.fetch(channelId).catch(() => null);
 
-      if (!targetUser) {
+      if (!channel) {
         await interaction.reply({ 
-          content: '❌ User not found!',
-          flags: MessageFlags.Ephemeral 
-        });
-        return;
-      }
-
-      if (!role) {
-        await interaction.reply({ 
-          content: '❌ Role not found!',
+          content: '❌ Owner status channel not found!',
           flags: MessageFlags.Ephemeral 
         });
         return;
       }
 
       try {
-        // Get member from guild
-        const member = await interaction.guild.members.fetch(targetUser.id).catch(() => null);
-        
-        if (!member) {
-          await interaction.reply({ 
-            content: '❌ User is not a member of this server!',
-            flags: MessageFlags.Ephemeral 
-          });
-          return;
-        }
-
-        // Check if role is manageable (bot must have higher role than the target role)
-        if (role.comparePositionTo(interaction.guild.members.me.roles.highest) >= 0) {
-          await interaction.reply({ 
-            content: '❌ I cannot manage roles that are equal to or higher than my highest role!',
-            flags: MessageFlags.Ephemeral 
-          });
-          return;
-        }
-
-        // Assign the role
-        await member.roles.add(role);
-
-        // Store in database - 30 days expiration
-        database.assignPaidRole(targetUser.id, role.id, interaction.guildId, 30);
-
-        // Save to database
-        database.save();
-
-        // Calculate expiration date
-        const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
-
+        // Create and send the available status embed
         const embed = new EmbedBuilder()
           .setColor('#00ff00')
-          .setTitle('✅ Premium Rank Assigned')
-          .setDescription(`${targetUser} has been granted the ${role} rank!`)
+          .setTitle('🟢 Owner Status: AVAILABLE')
+          .setDescription('The owner is currently available for business inquiries and support.')
           .addFields(
-            { name: 'User', value: `<@${targetUser.id}>`, inline: true },
-            { name: 'Role', value: `${role}`, inline: true },
-            { name: 'Duration', value: '30 days', inline: true },
-            { name: 'Assigned By', value: `<@${interaction.user.id}>`, inline: true },
-            { name: 'Expires At', value: expiresAt.toLocaleString(), inline: true },
-            { name: '⏰ Expiration Time', value: `<t:${Math.floor(expiresAt.getTime() / 1000)}:R>`, inline: true }
+            { name: 'Status', value: '🟢 Available', inline: true },
+            { name: 'Time', value: `<t:${Math.floor(Date.now() / 1000)}:T>`, inline: true },
+            { name: 'Updated By', value: `@${interaction.user.username}`, inline: true }
           )
-          .setThumbnail(targetUser.displayAvatarURL())
-          .setFooter({ text: 'The role will be automatically removed after 30 days' })
+          .setAuthor({ 
+            name: interaction.user.username, 
+            iconURL: interaction.user.displayAvatarURL() 
+          })
           .setTimestamp();
 
-        await interaction.reply({ embeds: [embed] });
+        // Send to the status channel
+        await channel.send({ embeds: [embed] });
 
-        // Optional: Send DM to user
-        try {
-          const dmEmbed = new EmbedBuilder()
-            .setColor('#FFD700')
-            .setTitle('🎉 Premium Rank Granted!')
-            .setDescription(`You have been granted the **${role.name}** rank by a server administrator!`)
-            .addFields(
-              { name: 'Server', value: interaction.guild.name, inline: true },
-              { name: 'Duration', value: '30 days', inline: true },
-              { name: 'Expires At', value: expiresAt.toLocaleString(), inline: false }
-            )
-            .setFooter({ text: 'This is a temporary premium rank. Enjoy the benefits!' })
-            .setTimestamp();
+        // Reply to user
+        await interaction.reply({
+          content: '✅ Owner status set to **AVAILABLE** in the status channel!',
+          flags: MessageFlags.Ephemeral
+        });
 
-          await targetUser.send({ embeds: [dmEmbed] }).catch(() => {});
-        } catch (e) {
-          console.log(`Could not DM ${targetUser.tag}: ${e.message}`);
-        }
-
-        console.log(`✅ Premium rank ${role.name} assigned to ${targetUser.tag} by ${interaction.user.tag} - Expires: ${expiresAt.toLocaleString()}`);
+        console.log(`✅ Owner status set to AVAILABLE by ${interaction.user.tag}`);
       } catch (error) {
-        console.error('Error assigning paid role:', error);
+        console.error('Error setting available status:', error);
         await interaction.reply({ 
-          content: '❌ Failed to assign the premium rank. Please try again.',
+          content: '❌ Failed to set owner status!',
           flags: MessageFlags.Ephemeral 
         });
+      }
+    }
+
+    // /busy - Set owner status to busy
+    else if (commandName === 'busy') {
+      // Only admins can use this
+      if (!interaction.member.permissions.has('Administrator')) {
+        await interaction.reply({ 
+          content: '❌ Only administrators can use this command!',
+          flags: MessageFlags.Ephemeral 
+        });
+        return;
+      }
+
+      const channelId = '1487514665398567144';
+      const channel = await client.channels.fetch(channelId).catch(() => null);
+
+      if (!channel) {
+        await interaction.reply({ 
+          content: '❌ Owner status channel not found!',
+          flags: MessageFlags.Ephemeral 
+        });
+        return;
+      }
+
+      try {
+        const reason = interaction.options.getString('reason') || 'Not specified';
+        
+        // Create and send the busy status embed
+        const embed = new EmbedBuilder()
+          .setColor('#ff6600')
+          .setTitle('🟠 Owner Status: BUSY')
+          .setDescription('The owner is currently busy and may not respond immediately.')
+          .addFields(
+            { name: 'Status', value: '🟠 Busy', inline: true },
+            { name: 'Reason', value: reason, inline: true },
+            { name: 'Time', value: `<t:${Math.floor(Date.now() / 1000)}:T>`, inline: true },
+            { name: 'Updated By', value: `@${interaction.user.username}`, inline: true }
+          )
+          .setAuthor({ 
+            name: interaction.user.username, 
+            iconURL: interaction.user.displayAvatarURL() 
+          })
+          .setTimestamp();
+
+        // Send to the status channel
+        await channel.send({ embeds: [embed] });
+
+        // Reply to user
+        await interaction.reply({
+          content: '✅ Owner status set to **BUSY** in the status channel!',
+          flags: MessageFlags.Ephemeral
+        });
+
+        console.log(`✅ Owner status set to BUSY by ${interaction.user.tag}`);
+      } catch (error) {
+        console.error('Error setting busy status:', error);
+        await interaction.reply({ 
+          content: '❌ Failed to set owner status!',
+          flags: MessageFlags.Ephemeral 
+        });
+      }
+    }
+
+    // /payment - Display payment methods
+    else if (commandName === 'payment') {
+      const embed = new EmbedBuilder()
+        .setColor('#FFD700')
+        .setTitle('💳 ASTRYX HOSTING — PAYMENT METHODS')
+        .setDescription('To proceed with your order, please send your payment using any of the methods below:')
+        .addFields(
+          {
+            name: '� GCash',
+            value: 'Phone: `0976 447 3888`\nName: **JC Fran**',
+            inline: false
+          },
+          {
+            name: '📱 PayMaya (Maya)',
+            value: 'Phone: `0956 837 0169`\nName: **JC Fran**',
+            inline: false
+          },
+          {
+            name: '🏦 Bank Transfer',
+            value: 'Account No.: `0143 6902 1940`\nName: **JC Fran**',
+            inline: false
+          },
+          {
+            name: '📝 IMPORTANT NOTES',
+            value: '✅ Double-check details before sending payment\n✅ Send proof of payment (screenshot) after paying\n✅ Orders processed as soon as payment is confirmed',
+            inline: false
+          },
+          {
+            name: '🚀 Need Help?',
+            value: 'DM an admin or open a ticket (`y!ticket create`) for assistance',
+            inline: false
+          }
+        )
+        .setFooter({ text: '💫 Powered by Astryx Hosting' });
+
+      await interaction.reply({ embeds: [embed] });
+    }
+
+    // Handle plugin commands
+    else {
+      try {
+        const result = await pluginManager.executeCommand(commandName, interaction);
+        if (result === null) {
+          // Command not found in any plugin
+          await interaction.reply('❌ Unknown command').catch(() => {});
+        }
+      } catch (error) {
+        console.error(`Plugin command error: ${commandName}`, error);
+        if (!interaction.replied) {
+          await interaction.reply('❌ An error occurred while executing this command!').catch(() => {});
+        }
       }
     }
   } catch (error) {
@@ -4448,23 +4669,11 @@ client.on('guildMemberRemove', async (member) => {
     console.error('Error in guildMemberRemove:', error);
   }
 });
+// ==================== EVENT HANDLERS ====================
 
-// Handle message reaction for role reactions
-client.on('messageReactionAdd', async (reaction, user) => {
-  if (user.bot) return;
-
-  // Check if this is a react-role message (can be extended with database storage)
-  // For now, this is a placeholder for future react-role functionality
-});
-
-// Handle message reaction remove
-client.on('messageReactionRemove', async (reaction, user) => {
-  if (user.bot) return;
-  
-  // Remove role on reaction remove (placeholder)
-});
-
-// Handle errors
+// Handle message reactions - placeholder for future react-role functionality
+// client.on('messageReactionAdd', async (reaction, user) => { /* placeholder */ });
+// client.on('messageReactionRemove', async (reaction, user) => { /* placeholder */ });
 client.on('error', (error) => {
   console.error('Discord client error:', error);
 });
@@ -4475,104 +4684,16 @@ client.on('warn', (warn) => {
 });
 
 // ===== AUTO-UNMUTE SYSTEM =====
-// Check mutes every 30 seconds
-setInterval(async () => {
-  try {
-    for (const guild of client.guilds.cache.values()) {
-      const activeMutes = await database.getActiveMutes(guild.id);
-      
-      for (const mute of activeMutes) {
-        if (new Date(mute.expiresAt) <= new Date()) {
-          const member = await guild.members.fetch(mute.userId).catch(() => null);
-          if (member && mute.muteRoleId) {
-            const muteRole = guild.roles.cache.get(mute.muteRoleId);
-            if (muteRole) {
-              await member.roles.remove(muteRole).catch(() => null);
-            }
-          }
-          database.removeMute(mute.muteId);
-          console.log(`✅ Auto-unmuted ${mute.userId} in ${guild.name}`);
-        }
-      }
-    }
-  } catch (error) {
-    console.error('Auto-unmute error:', error);
-  }
-}, 30000); // Run every 30 seconds
+// Note: Removed - required database methods (getActiveMutes, removeMute) not implemented
 
 // ===== ANNOUNCEMENT BROADCASTER =====
-// Check for scheduled announcements every minute
-setInterval(async () => {
-  try {
-    const announcements = await database.getScheduledAnnouncements();
-    
-    for (const announcement of announcements) {
-      try {
-        const channel = await client.channels.fetch(announcement.channelId);
-        if (channel && channel.isTextBased()) {
-          const embed = new EmbedBuilder()
-            .setColor('#5865F2')
-            .setTitle(announcement.title)
-            .setDescription(announcement.content)
-            .setFooter({ text: 'Server Announcement' })
-            .setTimestamp();
-
-          await channel.send({ embeds: [embed] });
-          database.markAnnouncementSent(announcement.announcementId);
-          console.log(`📢 Announcement sent: ${announcement.title}`);
-        }
-      } catch (error) {
-        console.error('Error sending announcement:', error);
-      }
-    }
-  } catch (error) {
-    console.error('Announcement broadcaster error:', error);
-  }
-}, 60000); // Run every minute
+// Note: Removed - required database methods (getScheduledAnnouncements, markAnnouncementSent) not implemented
 
 // ===== BAN SYNC - Sync bans across all configured servers =====
-client.on('guildBanAdd', async (ban) => {
-  try {
-    const guildId = ban.guild.id;
-    const userId = ban.user.id;
-    const reason = ban.reason || 'Synced ban from another server';
+// Note: Removed - not actively configured in most deployments
+// Ban sync feature can be re-enabled by uncommenting the code below if needed in the future
 
-    // Get all configured guild IDs from config
-    const configGuildIds = config.guildIds || [];
-    const allGuildIds = [guildId, ...configGuildIds];
-
-    console.log(`🔨 Ban sync triggered for user ${ban.user.tag} in guild ${ban.guild.name}`);
-
-    // Ban user in all other configured servers
-    for (const targetGuildId of allGuildIds) {
-      if (targetGuildId === guildId) continue; // Skip the original guild
-
-      try {
-        const targetGuild = client.guilds.cache.get(targetGuildId);
-        if (!targetGuild) {
-          console.log(`⚠️ Guild ${targetGuildId} not found for ban sync`);
-          continue;
-        }
-
-        // Check if user is already banned
-        const existingBan = await targetGuild.bans.fetch(userId).catch(() => null);
-        if (existingBan) {
-          console.log(`ℹ️ User ${ban.user.tag} already banned in ${targetGuild.name}`);
-          continue;
-        }
-
-        // Ban the user
-        await targetGuild.members.ban(userId, { reason: `[Sync from ${ban.guild.name}] ${reason}` });
-        console.log(`✅ Synced ban: ${ban.user.tag} banned in ${targetGuild.name}`);
-      } catch (error) {
-        console.error(`❌ Error syncing ban to guild ${targetGuildId}:`, error.message);
-      }
-    }
-  } catch (error) {
-    console.error('❌ Error in ban sync:', error);
-  }
-});
-
+// ===== GLOBAL ERROR HANDLERS =====
 process.on('unhandledRejection', (error) => {
   console.error('Unhandled promise rejection:', error);
 });
@@ -4584,6 +4705,16 @@ process.on('uncaughtException', (error) => {
 
 // Login to Discord
 client.login(process.env.DISCORD_TOKEN);
+
+    // ==================== END BOT INITIALIZATION ====================
+  } catch (error) {
+    console.error('❌ Failed to start bot:', error.message);
+    process.exit(1);
+  }
+}
+
+// Call startBot function to begin the bot
+startBot();
 
 
 
